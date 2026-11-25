@@ -4,6 +4,7 @@
 //! they render cites an evidence ID the host issued.
 
 mod cited_source;
+mod contradictions;
 mod document;
 mod driver;
 mod evidence;

@@ -138,7 +138,11 @@ tool, so a reviewer that reads until its budget runs out still answers.
   another states it as a fact (`from`, `to`, `imports`), checked against
   the map's import edges. A fact the edges contradict, or one naming no
   mapped file or module, is rejected with up to 5 of the edges the map
-  holds.
+  holds;
+- consistency with its citations: no claim may cite one ID both for and
+  against itself, nor give a number for a measured value that none of its
+  cited findings measured (the contradictions gate's check, applied while
+  the reviewer can still revise).
 
 A claim may cite a source span narrowed to lines inside one a read
 returned. A rejected answer goes back with its reasons, naming the

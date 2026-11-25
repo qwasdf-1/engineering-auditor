@@ -233,6 +233,74 @@ fn a_claim_s_wrong_import_fact_is_rejected_with_the_map_s_edges() {
 }
 
 #[test]
+fn a_claim_contradicting_its_citations_is_rejected_until_revised() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let routes = routes(&[("fake", ProviderProtocol::Messages)], 32, 8);
+    // The import cycle's measured size; `findings_in` on app/store/db.py
+    // shows the cycle finding, so a claim may cite it.
+    let (cycle, size) = fixture.report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|finding| {
+            let size = finding["evidence"]["cycle_size"].as_f64()?;
+            Some((format!("finding:{}", finding["id"].as_str()?), size))
+        })
+        .unwrap();
+    let script: Script = Box::new(move |step| match (step.question.kind, step.turn) {
+        (QuestionKind::HotspotAssessment, 2) => {
+            let mut answer = good_answer(step);
+            let cited = answer["claims"][0]["supporting_evidence_ids"].clone();
+            answer["claims"][0]["counter_evidence_ids"] = cited;
+            answer["claims"][0]["status"] = json!("contested");
+            Reply::Calls(vec![("answer_question", answer)])
+        }
+        (QuestionKind::SharedRootCause, 2) => {
+            let mut answer = good_answer(step);
+            let claim = &mut answer["claims"][0];
+            claim["supporting_evidence_ids"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!(cycle));
+            claim["proposition"] = json!(format!(
+                "Both findings share one cause inside an import cycle; cycle_size is {}.",
+                size + 1.0
+            ));
+            Reply::Calls(vec![("answer_question", answer)])
+        }
+        _ => reviewer(step),
+    });
+    let Run { review, .. } = run(&fixture, &routes, script, None);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    let hotspots = &review.questions[0];
+    assert_eq!(hotspots.rejected_answers.len(), 1);
+    let reason = &hotspots.rejected_answers[0];
+    assert!(
+        reason.contains("claim `c0` cites") && reason.contains("both for and against itself"),
+        "{reason}"
+    );
+    assert!(reason.contains("cite each ID once"), "{reason}");
+    let shared = &review.questions[1];
+    assert_eq!(shared.kind, QuestionKind::SharedRootCause);
+    assert_eq!(shared.rejected_answers.len(), 1);
+    let reason = &shared.rejected_answers[0];
+    assert!(
+        reason.contains("claim `c1` gives") && reason.contains("but the cited findings measured"),
+        "{reason}"
+    );
+    // The revisions stand: no accepted answer contradicts its citations.
+    for answer in review.questions.iter().filter_map(|q| q.answer.as_ref()) {
+        for claim in &answer.claims {
+            assert!(claim
+                .supporting_evidence_ids
+                .iter()
+                .all(|id| !claim.counter_evidence_ids.contains(id)));
+            assert!(!claim.proposition.contains("share one cause"));
+        }
+    }
+}
+
+#[test]
 fn a_question_shows_the_source_its_findings_sit_in() {
     let fixture = Fixture::scan(PYTHON_APP);
     let routes = routes(&[("fake", ProviderProtocol::ChatCompletions)], 32, 8);

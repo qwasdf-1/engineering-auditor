@@ -95,7 +95,9 @@ fails. Each run passes six gates:
   no claim gives a number for a measured value that none of its cited
   findings measured (`cyclomatic complexity is 12` when the only cited
   finding says 31; a claim about two findings may give each one's value).
-  Whether a judgment is right is the rubric's `correct`;
+  The driver rejects such an answer live, so a run recorded before that
+  check is where this gate still fails. Whether a judgment is right is the
+  rubric's `correct`;
 - **patch checks**: every accepted recommendation with a patch carries the
   host's check, with a verdict of verified or refuted;
 - **budget**: every call went to a route target; the recorded spend adds up

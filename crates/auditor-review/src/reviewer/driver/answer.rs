@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::super::cited_source::unread_findings;
+use super::super::contradictions::claim_contradictions;
 use super::super::document::{BoundedDocument, Item, Row, Section};
 use super::super::questions::QuestionKind;
 use super::super::view::RepositoryView;
@@ -468,6 +469,18 @@ pub(super) fn accept(
         .check_answer(&answer, known_evidence_ids, earlier)
         .and_then(|()| unread_changes(&answer, view, known_evidence_ids))
         .and_then(|()| {
+            let contradictions = answer
+                .claims
+                .iter()
+                .flat_map(|claim| claim_contradictions(view, claim))
+                .collect::<Vec<_>>();
+            if contradictions.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("{}{CONTRADICTION}", contradictions.join("; ")))
+            }
+        })
+        .and_then(|()| {
             let wrong = wrong_import_facts(
                 arguments
                     .claims
@@ -658,6 +671,9 @@ fn with_refs(
     }
     error
 }
+
+/// For a claim that contradicts its own citations: how to revise it.
+const CONTRADICTION: &str = "; cite each ID once, as support or as counter evidence, and give a cited finding's measured values as its evidence states them";
 
 /// For any unknown cited ID: what counts as evidence.
 const UNKNOWN_EVIDENCE: &str = "; cite only IDs shown to you in brackets, copied whole (finding:12, not EA-... or 12); a tool name, a tool call, or a path is not evidence, and a finding the scan does not report has no ID: say so in the proposition or assumptions instead";

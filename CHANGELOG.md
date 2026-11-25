@@ -445,6 +445,11 @@
   previously left out. Every citation of that source was reported as
   unknown evidence. `review_inputs.py qualify` fetches the commit for the
   check and deletes it afterwards.
+- The review driver rejects an answer whose claim cites one ID both for
+  and against itself, or gives a number for a measured value that none of
+  its cited findings measured. These are the contradictions gate's checks,
+  now applied while the reviewer can still revise the answer. Previously
+  only qualification caught them.
 - Dependencies: rustls 0.23.46, rustls-webpki 0.103.17, webpki-roots 1.0.12,
   tokio 1.54.1, and crossbeam-epoch 0.9.21, for their published security
   advisories. quinn-proto and quinn-udp, which only the lockfile lists, move
