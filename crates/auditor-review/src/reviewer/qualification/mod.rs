@@ -1,7 +1,8 @@
 //! Qualification: holds recorded reviews to the automatic gates, offline.
 //! It reads the review records and the report, map, and history they
-//! read, never a provider or the repository tree, so it runs after the
-//! checkout is gone. Each run must be bound to the inputs given, answer
+//! read, never a provider. It reads the repository tree only to rebuild
+//! the source the review attached to each question, from the checkout the
+//! map was verified against. Each run must be bound to the inputs given, answer
 //! every question, cite only evidence it was shown and the inputs hold,
 //! not misstate a cited finding, have every patched recommendation
 //! checked, and stay within its budgets; runs on one input must agree on
@@ -14,10 +15,14 @@ mod rubric;
 mod spend;
 mod stability;
 
+use std::collections::BTreeSet;
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 use super::driver::{canonical_digest, EngineeringReview, QuestionStatus};
 use super::questions::Question;
+use super::retrieval::{RetrievalBudget, RetrievalHost};
 use super::view::RepositoryView;
 use super::{OrientationPack, QuestionTemplateBundle};
 use crate::{ReviewBrief, ReviewPromptBundleV2, ReviewRoutesV2, ENGINEERING_REVIEW_SCHEMA_VERSION};
@@ -36,6 +41,8 @@ const LISTED_FAILURES: usize = 20;
 /// review of this repository should have used.
 pub struct QualificationInputs<'a> {
     pub view: &'a RepositoryView<'a>,
+    /// The tree the map was verified against, at the scanned commit.
+    pub repo_root: &'a Path,
     pub brief: Option<&'a ReviewBrief>,
     pub templates: &'a QuestionTemplateBundle,
     pub prompts: &'a ReviewPromptBundleV2,
@@ -119,6 +126,9 @@ pub struct ReviewQualification {
 struct Expected {
     pack: OrientationPack,
     questions: Vec<Question>,
+    /// The evidence IDs of each question's attached source, or why it
+    /// cannot be built (which leaves the question unanswered).
+    attached: Vec<Result<BTreeSet<String>, String>>,
 }
 
 /// Checks each run, compares the runs, and summarizes the sheets. An
@@ -131,13 +141,23 @@ pub fn qualify_reviews(
     policy: StabilityPolicy,
     sheets: &[UsefulnessSheet],
 ) -> Result<ReviewQualification, String> {
+    let host = RetrievalHost::new(inputs.view, inputs.repo_root, RetrievalBudget::default())?;
+    let questions = inputs.view.questions(inputs.templates)?;
+    let attached = questions
+        .iter()
+        .map(|question| {
+            host.cited_source(question)
+                .map(|source| source.map(|source| source.evidence_ids).unwrap_or_default())
+        })
+        .collect();
     let expected = Expected {
         pack: inputs.view.orientation_pack(inputs.brief)?,
-        questions: inputs.view.questions(inputs.templates)?,
+        questions,
+        attached,
     };
     let runs_checked = runs
         .iter()
-        .map(|run| qualify_run(inputs, &expected, run))
+        .map(|run| qualify_run(inputs, &host, &expected, run))
         .collect::<Vec<_>>();
     let reviews = runs.iter().map(|run| &run.review).collect::<Vec<_>>();
     let stability = stability::compare(&reviews, policy);
@@ -160,6 +180,7 @@ pub fn qualify_reviews(
 
 fn qualify_run(
     inputs: &QualificationInputs<'_>,
+    host: &RetrievalHost<'_, '_>,
     expected: &Expected,
     run: &RecordedReview,
 ) -> RunQualification {
@@ -169,7 +190,7 @@ fn qualify_run(
         GateResult::new(Gate::Coverage, coverage_failures(review)),
         GateResult::new(
             Gate::Citations,
-            citations::citation_failures(inputs.view, &expected.pack, &expected.questions, review),
+            citations::citation_failures(host, expected, review),
         ),
         GateResult::new(
             Gate::Contradictions,

@@ -201,8 +201,8 @@ inputs by digest (one source digest over the report, map, and history; the
 templates, prompts, routes, and brief) and holds the orientation pack, each
 question with its answer and checks or the reason it has none, the patch
 checks, every retrieval and provider call, what the review spent, why it
-stopped and whether it resumed, and the alias table. `review qualify` checks a record offline from the report, map,
-and history alone.
+stopped and whether it resumed, and the alias table. `review qualify` checks a record without a provider, from the
+report, map, and history and a checkout of the scanned commit.
 
 ## Removed
 

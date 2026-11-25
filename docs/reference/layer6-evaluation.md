@@ -73,17 +73,21 @@ labeled with the run's record path.
 
 `auditor review qualify` checks recorded runs of one repository against the
 report, map, and history they read
-(`contracts/review-qualification-v1.schema.json`). It reads only files, so
-it runs after the checkout is gone. It exits 1 with the result on stdout
-when a gate fails. Each run passes six gates:
+(`contracts/review-qualification-v1.schema.json`). It calls no provider.
+`--repo-root` names a checkout of the scanned commit, from which it rebuilds
+the source the review attached to each question and showed for lines a
+recommendation changes. It exits 1 with the result on stdout when a gate
+fails. Each run passes six gates:
 
 - **binding**: the record's schema, source digest, template digest, prompt
   bundle, routes digest, brief digest, and orientation pack are the ones the
   inputs give, and its questions are the ones the view asks again;
 - **coverage**: every question was answered, so an empty run cannot pass;
 - **citations**: each answer passes its question's checks again against the
-  evidence the review showed it (the pack, the questions so far, every
-  retrieval result, and for the plan the earlier answers it depends on), and
+  evidence the review showed it (the pack, the questions so far and their
+  attached source, every retrieval result, the source of lines its
+  recommendations change, and for the plan the earlier answers it depends
+  on), and
   every ID an answer cites or a retrieval call issued names a finding,
   file, symbol, edge, entry point, module, dependency, cycle, detector, line
   range, or history entry the inputs hold;
@@ -137,7 +141,8 @@ its review and reports the counts.
 
 `review_inputs.py qualify --label L --route-set NAME` checks the corpus
 bindings, runs `auditor review qualify` on every corpus repository with the
-corpus route set, brief, and stability policy, and writes a summary with
+corpus route set, brief, and stability policy (on a checkout of the scanned
+commit, fetched without history and deleted after), and writes a summary with
 the gates per repository, the counted usefulness, and a decision. A route
 qualifies when the gates pass on every repository and both shares meet
 their thresholds. With a threshold unset, the best decision is

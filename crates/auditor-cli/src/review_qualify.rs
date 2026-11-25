@@ -1,7 +1,8 @@
 //! `review qualify` and `review rubric`: the offline qualification of
 //! recorded engineering reviews (v1.6 plan, step 6). Both read only files:
 //! the report and the repository map it names, the history digest, and the
-//! review records, so they run after the checkout is gone.
+//! review records; `review qualify` also reads the checkout the map was
+//! verified against, to rebuild the source each question was shown.
 
 use std::path::PathBuf;
 
@@ -20,6 +21,7 @@ use crate::review_run::PROMPT_BUNDLE;
 #[derive(Default)]
 struct QualifyOptions {
     report: Option<PathBuf>,
+    repo_root: Option<PathBuf>,
     reviews: Vec<PathBuf>,
     routes: Option<PathBuf>,
     brief: Option<PathBuf>,
@@ -37,6 +39,7 @@ pub(crate) fn run_qualify(args: &[String]) -> Result<String, String> {
         let mut path = || cursor.required(argument).map(PathBuf::from);
         match argument {
             "--report" => options.report = Some(path()?),
+            "--repo-root" => options.repo_root = Some(path()?),
             "--review" => options.reviews.push(path()?),
             "--routes" => options.routes = Some(path()?),
             "--brief" => options.brief = Some(path()?),
@@ -72,6 +75,9 @@ pub(crate) fn run_qualify(args: &[String]) -> Result<String, String> {
     if options.reviews.is_empty() {
         return Err("review qualify requires --review, once per run".to_string());
     }
+    let repo_root = options
+        .repo_root
+        .ok_or("review qualify requires --repo-root, the checkout the report was scanned from")?;
     let routes = parse_file(
         &options.routes.ok_or("review qualify requires --routes")?,
         "provider routes",
@@ -118,6 +124,7 @@ pub(crate) fn run_qualify(args: &[String]) -> Result<String, String> {
     let qualification = qualify_reviews(
         &QualificationInputs {
             view: &view,
+            repo_root: &repo_root,
             brief: brief.as_ref(),
             templates: &QuestionTemplateBundle::checked_in()?,
             prompts: &ReviewPromptBundleV2::parse(PROMPT_BUNDLE)?,

@@ -14,6 +14,7 @@ repository map, the digest, and inputs.json with timings and sizes.
           [--window-days 365] [--jobs 2] [--auditor PATH]
           [--review-command TEMPLATE] [--review-runs N]
   qualify --label L --route-set NAME [--corpus PATH] [--auditor PATH]
+          [--jobs 2]
 
 Jobs run in parallel (two by default, for four cores), so one repository
 fetches while another scans. `--review-command` runs `--review-runs` times
@@ -28,11 +29,13 @@ outage outlasted the retries, or the run was interrupted after a
 checkpoint) is resumed with `--resume` on that record, so no answered
 question is paid for twice.
 
-`qualify` checks the recorded runs offline against the qualification
-corpus (config/auditor/review-qualification-corpus-v1.json): for each of
-its repositories, `auditor review qualify` over the kept report, history,
-`review-*.json` runs, and `usefulness-*.json` sheets, with the corpus's
-route set, brief, and stability policy. The summary says whether the gates
+`qualify` checks the recorded runs, with no provider, against the
+qualification corpus (config/auditor/review-qualification-corpus-v1.json):
+for each of its repositories, `auditor review qualify` over the kept
+report, history, `review-*.json` runs, and `usefulness-*.json` sheets, with
+the corpus's route set, brief, and stability policy. The scanned commit
+(from inputs.json) is fetched without history for the check, which
+rebuilds the source each question was shown, and deleted after it. The summary says whether the gates
 passed on every repository and how the counted usefulness compares with
 the corpus threshold, which stays unset until the first measured runs.
 """
@@ -61,21 +64,26 @@ CORPUS = REPO_ROOT / "config" / "auditor" / "review-qualification-corpus-v1.json
 MARGIN_DAYS = 31
 
 
-def fetch_window(url: str, commit: str, checkout: Path, window_days: int) -> None:
-    """Fetch `commit` with the history of `window_days` (plus the margin)
-    before it, and check it out."""
+def fetch_commit(url: str, commit: str, checkout: Path) -> None:
+    """Fetch `commit` alone and check it out."""
     shutil.rmtree(checkout, ignore_errors=True)
     checkout.mkdir(parents=True)
     git(["init", "-q"], checkout)
     git(["remote", "add", "origin", url], checkout)
     git(["fetch", "-q", "--depth", "1", "origin", commit], checkout)
-    head_time = int(git(["log", "-1", "--format=%ct", "FETCH_HEAD"], checkout))
-    since = head_time - (window_days + MARGIN_DAYS) * 86_400
-    git(["fetch", "-q", f"--shallow-since=@{since}", "origin", commit], checkout)
     git(["checkout", "-q", "--detach", "FETCH_HEAD"], checkout)
     head = git(["rev-parse", "HEAD"], checkout)
     if head != commit:
         raise RuntimeError(f"{url} resolved to {head}, not pinned commit {commit}")
+
+
+def fetch_window(url: str, commit: str, checkout: Path, window_days: int) -> None:
+    """Fetch `commit` with the history of `window_days` (plus the margin)
+    before it, and check it out."""
+    fetch_commit(url, commit, checkout)
+    head_time = int(git(["log", "-1", "--format=%ct", "HEAD"], checkout))
+    since = head_time - (window_days + MARGIN_DAYS) * 86_400
+    git(["fetch", "-q", f"--shallow-since=@{since}", "origin", commit], checkout)
 
 
 def directory_bytes(path: Path) -> int:
@@ -189,9 +197,7 @@ def prepare(repositories, settings: Settings, label: str, jobs: int) -> int:
 
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
         list(pool.map(job, repositories))
-    checkouts = cache_root() / "review-checkouts"
-    if checkouts.is_dir() and not any(checkouts.iterdir()):
-        checkouts.rmdir()
+    remove_empty_checkouts()
     summary = {"label": label, "window_days": settings.window_days,
                "repositories": sorted(prepared, key=lambda inputs: inputs["id"]),
                "failures": sorted(failures, key=lambda failure: failure["id"])}
@@ -219,13 +225,36 @@ def load_corpus(path: Path = CORPUS) -> dict:
     return corpus
 
 
+def remove_empty_checkouts() -> None:
+    checkouts = cache_root() / "review-checkouts"
+    if checkouts.is_dir() and not any(checkouts.iterdir()):
+        checkouts.rmdir()
+
+
 def qualify_repository(corpus: dict, route_set: str, auditor: Path, out: Path) -> dict:
-    """`auditor review qualify` over one repository's recorded runs."""
+    """`auditor review qualify` over one repository's recorded runs, on a
+    checkout of the scanned commit."""
     runs = sorted(out.glob("review-*.json"))
     entry = {"id": out.name, "runs": len(runs)}
     wanted = corpus["run_plan"]["runs_per_repository"]
     if len(runs) < wanted:
         return {**entry, "passed": False, "error": f"{len(runs)} recorded runs, {wanted} wanted"}
+    checkout = cache_root() / "review-checkouts" / f"{out.name}-qualify"
+    try:
+        try:
+            inputs = json.loads((out / "inputs.json").read_text(encoding="utf-8"))
+            fetch_commit(inputs["url"], inputs["commit"], checkout)
+        except (RuntimeError, OSError, KeyError, ValueError) as error:
+            return {**entry, "passed": False,
+                    "error": f"the scanned commit cannot be checked out: {error}"[:500]}
+        command = qualify_command(corpus, route_set, auditor, out, runs)
+        return qualified(command + ["--repo-root", checkout], entry)
+    finally:
+        shutil.rmtree(checkout, ignore_errors=True)
+
+
+def qualify_command(corpus: dict, route_set: str, auditor: Path, out: Path, runs: list) -> list:
+    """`auditor review qualify` over the recorded runs in `out`."""
     command = [auditor, "review", "qualify", "--report", out / "audit.json",
                "--routes", REPO_ROOT / corpus["route_sets"][route_set]["path"],
                "--brief", REPO_ROOT / corpus["bindings"]["brief"]["path"],
@@ -238,6 +267,11 @@ def qualify_repository(corpus: dict, route_set: str, auditor: Path, out: Path) -
         command += ["--review", run]
     for sheet in sorted(out.glob("usefulness-*.json")):
         command += ["--scores", sheet]
+    return command
+
+
+def qualified(command: list, entry: dict) -> dict:
+    """`entry` with the result of running the qualify `command`."""
     result = subprocess.run([str(argument) for argument in command], capture_output=True, text=True)
     if result.returncode not in (0, 1):
         return {**entry, "passed": False, "error": result.stderr.strip()[:500]}
@@ -257,14 +291,17 @@ def qualify_repository(corpus: dict, route_set: str, auditor: Path, out: Path) -
     }
 
 
-def qualify(corpus: dict, route_set: str, auditor: Path, label: str) -> int:
+def qualify(corpus: dict, route_set: str, auditor: Path, label: str, jobs: int = 2) -> int:
     """Qualify one route set on every corpus repository; 0 only when the
     gates pass everywhere and usefulness meets a set threshold."""
     if route_set not in corpus["route_sets"]:
         raise SystemExit(f"the corpus has no route set {route_set}; it has {sorted(corpus['route_sets'])}")
     out_root = cache_root() / "review-inputs" / label
-    repositories = [qualify_repository(corpus, route_set, auditor, out_root / repository)
-                    for repository in corpus["repositories"]["ids"]]
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        repositories = list(pool.map(
+            lambda repository: qualify_repository(corpus, route_set, auditor, out_root / repository),
+            corpus["repositories"]["ids"]))
+    remove_empty_checkouts()
     gates_passed = all(repository["passed"] for repository in repositories)
     useful, beyond, counted = (sum(repository.get(key, 0) for repository in repositories)
                                for key in ("useful", "useful_beyond_report", "counted"))
@@ -310,9 +347,10 @@ def main(argv=None) -> int:
     command.add_argument("--route-set", required=True)
     command.add_argument("--corpus", type=Path, default=CORPUS)
     command.add_argument("--auditor", type=Path, default=REPO_ROOT / "target" / "release" / "auditor")
+    command.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args(argv)
     if args.command == "qualify":
-        return qualify(load_corpus(args.corpus), args.route_set, args.auditor, args.label)
+        return qualify(load_corpus(args.corpus), args.route_set, args.auditor, args.label, args.jobs)
     if args.window_days < 1:
         parser.error("--window-days must be at least 1")
     if args.review_runs < 1:

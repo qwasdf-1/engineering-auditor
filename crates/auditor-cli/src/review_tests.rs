@@ -272,9 +272,6 @@ fn review_qualify_fails_an_unanswered_run_offline_and_rubric_lists_no_items() {
     assert!(review.answered().next().is_none());
     let review_path = scratch.join("review.json");
     std::fs::write(&review_path, serde_json::to_string(&review).unwrap()).unwrap();
-    // The harness reads only the recorded files.
-    std::fs::remove_dir_all(&root).unwrap();
-
     let sheet = super::review_command::run_review(&strings(&[
         "rubric",
         "--review",
@@ -291,6 +288,8 @@ fn review_qualify_fails_an_unanswered_run_offline_and_rubric_lists_no_items() {
         "qualify",
         "--report",
         report.to_str().unwrap(),
+        "--repo-root",
+        root.to_str().unwrap(),
         "--review",
         review_path,
         "--review",
@@ -335,5 +334,11 @@ fn review_qualify_fails_an_unanswered_run_offline_and_rubric_lists_no_items() {
     let error = super::review_command::run_review(&strings(&["qualify", "--report", "a.json"]))
         .unwrap_err();
     assert!(error.contains("requires --review"), "{error}");
+    let error = super::review_command::run_review(&strings(&[
+        "qualify", "--report", "a.json", "--review", "b.json",
+    ]))
+    .unwrap_err();
+    assert!(error.contains("requires --repo-root"), "{error}");
+    std::fs::remove_dir_all(&root).unwrap();
     std::fs::remove_dir_all(&scratch).unwrap();
 }

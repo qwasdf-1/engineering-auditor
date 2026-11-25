@@ -139,6 +139,8 @@ STUB_QUALIFY = """#!/usr/bin/env python3
 import json, sys
 args = sys.argv[1:]
 assert args[:2] == ["review", "qualify"], args
+# The scanned commit is checked out for the check.
+assert open(args[args.index("--repo-root") + 1] + "/app.py").read() == "app = 1\\n", args
 reviews = [args[i + 1] for i, arg in enumerate(args) if arg == "--review"]
 scored = "--scores" in args
 bad = lambda review: review.endswith("review-bad.json")
@@ -191,10 +193,20 @@ class QualifyTest(unittest.TestCase):
         self.corpus = json.loads(review_inputs.CORPUS.read_text())
         self.corpus["repositories"]["ids"] = ["one", "two"]
         self.root = self.temp / "cache" / "review-inputs" / "t"
+        source = self.temp / "source"
+        source.mkdir()
+        git(source, "init", "-q")
+        (source / "app.py").write_text("app = 1\n")
+        git(source, "add", "-A")
+        git(source, "commit", "-qm", "app")
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=source,
+                                capture_output=True, text=True, check=True).stdout.strip()
+        self.inputs = {"url": f"file://{source}", "commit": commit}
 
     def record(self, repository, *names):
         out = self.root / repository
         out.mkdir(parents=True, exist_ok=True)
+        (out / "inputs.json").write_text(json.dumps({"id": repository, **self.inputs}))
         for name in names:
             (out / name).write_text("{}")
 
@@ -215,6 +227,16 @@ class QualifyTest(unittest.TestCase):
         self.assertEqual(one["failed_gates"], [f"{self.root / 'one' / 'review-bad.json'}: citations"])
         self.assertFalse(one["passed"])
         self.assertIn("1 recorded runs, 2 wanted", two["error"])
+        self.assertFalse((self.temp / "cache" / "review-checkouts").exists())
+
+    def test_a_commit_that_cannot_be_fetched_fails_the_repository(self):
+        self.inputs["commit"] = "f" * 40
+        for repository in ["one", "two"]:
+            self.record(repository, "review-1.json", "review-2.json")
+        self.assertEqual(self.run_qualify(), 1)
+        one, _ = self.summary()["repositories"]
+        self.assertIn("the scanned commit cannot be checked out", one["error"])
+        self.assertFalse((self.temp / "cache" / "review-checkouts").exists())
 
     def test_the_decision_waits_for_a_threshold_then_compares_with_it(self):
         for repository in ["one", "two"]:

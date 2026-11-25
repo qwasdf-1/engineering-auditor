@@ -439,6 +439,12 @@
   switch of its own, so libuv's `uv__getaddrinfo_translate_error`, one
   switch with 16 guarded arms, counted 17 returns; it now leaves. jq and
   zlib are unchanged.
+- `review qualify` requires `--repo-root`, a checkout of the scanned
+  commit. The citations gate rebuilds the source attached to each question
+  and the source shown for lines a recommendation changes, which it
+  previously left out. Every citation of that source was reported as
+  unknown evidence. `review_inputs.py qualify` fetches the commit for the
+  check and deletes it afterwards.
 - Dependencies: rustls 0.23.46, rustls-webpki 0.103.17, webpki-roots 1.0.12,
   tokio 1.54.1, and crossbeam-epoch 0.9.21, for their published security
   advisories. quinn-proto and quinn-udp, which only the lockfile lists, move

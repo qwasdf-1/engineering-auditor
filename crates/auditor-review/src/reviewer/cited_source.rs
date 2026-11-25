@@ -5,11 +5,12 @@
 //! budget is named so the reviewer can read the part it needs.
 
 use std::collections::hash_map::{Entry, HashMap};
+use std::collections::BTreeSet;
 
 use super::document::{BoundedDocument, Item, Rendered, Row, Section};
 use super::questions::{Question, QuestionKind};
 use super::retrieval::RetrievalHost;
-use super::view::{severity_rank, ReportFinding};
+use super::view::{severity_rank, source_span, ReportFinding, RepositoryView};
 
 /// Source one span may add; a longer symbol gives the lines around each
 /// finding instead.
@@ -46,9 +47,24 @@ impl RetrievalHost<'_, '_> {
         self.findings_source(&question.finding_ids, "Source of the cited findings")
     }
 
+    /// The source of the findings among `finding_ids` whose line no span
+    /// in `known_evidence_ids` shows, for a recommendation that would change
+    /// lines nothing has shown; none when every one was read.
+    pub(super) fn unread_source(
+        &self,
+        finding_ids: &[String],
+        known_evidence_ids: &BTreeSet<String>,
+    ) -> Result<Option<Rendered>, String> {
+        let unread = unread_findings(finding_ids, self.view, known_evidence_ids)
+            .into_iter()
+            .map(ReportFinding::evidence_id)
+            .collect::<Vec<_>>();
+        self.findings_source(&unread, "Source of the lines to change")
+    }
+
     /// The source of `finding_ids`, most severe first, under `title`; none
     /// when no finding has a line.
-    pub(super) fn findings_source(
+    fn findings_source(
         &self,
         finding_ids: &[String],
         title: &str,
@@ -203,6 +219,32 @@ impl RetrievalHost<'_, '_> {
             (None, _) => "Around the finding".to_string(),
         }
     }
+}
+
+/// The findings among `finding_ids` whose line lies in no source span
+/// shown so far.
+pub(super) fn unread_findings<'v>(
+    finding_ids: &[String],
+    view: &'v RepositoryView<'_>,
+    known_evidence_ids: &BTreeSet<String>,
+) -> Vec<&'v ReportFinding> {
+    let shown = known_evidence_ids
+        .iter()
+        .filter_map(|id| source_span(id))
+        .collect::<Vec<_>>();
+    let read = |path: &str, line: usize| {
+        shown
+            .iter()
+            .any(|(shown, from, to)| *shown == path && (*from..=*to).contains(&line))
+    };
+    finding_ids
+        .iter()
+        .filter_map(|id| view.finding_by_evidence_id(id))
+        .filter(|finding| match (&finding.path, finding.line) {
+            (Some(path), Some(line)) => !read(path, line),
+            _ => false,
+        })
+        .collect()
 }
 
 /// Whether `span` lies inside `known`, or both are parts of one symbol

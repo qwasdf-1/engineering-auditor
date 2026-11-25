@@ -9,9 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::super::cited_source::unread_findings;
 use super::super::document::{BoundedDocument, Item, Row, Section};
 use super::super::questions::QuestionKind;
-use super::super::view::{source_span, ReportFinding, RepositoryView};
+use super::super::view::RepositoryView;
 use super::import_facts::{wrong_import_facts, ImportFact};
 use crate::{
     BenefitEvidenceMode, ClaimConfidence, ClaimDraft, ClaimSlot, ClaimStatus,
@@ -527,32 +528,6 @@ fn unread_changes(
     } else {
         Err(format!("{}{UNREAD_CHANGE}", errors.join("; ")))
     }
-}
-
-/// The findings among `finding_ids` whose line lies in no source span
-/// shown so far.
-pub(super) fn unread_findings<'v>(
-    finding_ids: &[String],
-    view: &'v RepositoryView<'_>,
-    known_evidence_ids: &BTreeSet<String>,
-) -> Vec<&'v ReportFinding> {
-    let shown = known_evidence_ids
-        .iter()
-        .filter_map(|id| source_span(id))
-        .collect::<Vec<_>>();
-    let read = |path: &str, line: usize| {
-        shown
-            .iter()
-            .any(|(shown, from, to)| *shown == path && (*from..=*to).contains(&line))
-    };
-    finding_ids
-        .iter()
-        .filter_map(|id| view.finding_by_evidence_id(id))
-        .filter(|finding| match (&finding.path, finding.line) {
-            (Some(path), Some(line)) => !read(path, line),
-            _ => false,
-        })
-        .collect()
 }
 
 /// For a recommendation that changes lines it has not read.

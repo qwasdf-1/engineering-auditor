@@ -44,6 +44,7 @@ fn qualify(
     qualify_reviews(
         &QualificationInputs {
             view: &view,
+            repo_root: &fixture.repo,
             brief: Some(&brief),
             templates: &templates,
             prompts: &prompts,
@@ -110,6 +111,92 @@ fn two_scripted_runs_pass_every_gate_and_agree() {
         serde_json::from_str::<ReviewQualification>(&text).unwrap(),
         qualification
     );
+}
+
+/// Answers at once, before reading anything, citing the first source span
+/// attached to the question; a change to unread lines is shown their
+/// source and answered again.
+fn cites_attached_source(step: &scripted::Step<'_>) -> Reply {
+    let mut answer = good_answer(step);
+    let span = step
+        .user
+        .find("[source-span:")
+        .map(|start| scripted::first_token(&step.user[start + 1..], "source-span:"));
+    if let (Some(span), Some(claims)) = (span, answer["claims"].as_array_mut()) {
+        claims[0]["supporting_evidence_ids"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(span));
+    }
+    Reply::Calls(vec![("answer_question", answer)])
+}
+
+#[test]
+fn citations_of_the_attached_and_unread_source_pass() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let routes = fake_routes();
+    let review = run(&fixture, &routes, Box::new(cites_attached_source), None).review;
+    let cited = review
+        .answered()
+        .flat_map(|answer| &answer.claims)
+        .flat_map(|claim| &claim.supporting_evidence_ids)
+        .filter(|id| id.starts_with("source-span:"))
+        .count();
+    assert!(cited > 0, "the questions carry attached source");
+    let qualification = qualify(&fixture, &routes, &[review.clone(), review], &[]).unwrap();
+    assert!(qualification.passed, "{qualification:#?}");
+
+    // Twenty functions of about 3 KiB with findings: the plan resolves
+    // findings no question showed, and each rejection brings what fits.
+    let padding = "x".repeat(3000);
+    let many = (0..20)
+        .map(|index| {
+            format!("def f{index}(event, value):\n    \"\"\"{padding}\"\"\"\n    try:\n        print(event, value)\n    except:\n        pass\n\n\n")
+        })
+        .collect::<String>();
+    let mut files = PYTHON_APP.to_vec();
+    files.push(("app/core/many.py", many.as_str()));
+    let fixture = Fixture::scan(&files);
+    // The plan resolves every finding; with `span`, its first claim also
+    // cites that span.
+    let plan_script = |span: Option<String>| -> Script {
+        Box::new(move |step| {
+            let mut answer = good_answer(step);
+            if step.question.kind == QuestionKind::RemediationPlan {
+                answer["recommendations"][0]["resolves"] = json!(step.question.finding_ids);
+                if let Some(span) = &span {
+                    answer["claims"][0]["supporting_evidence_ids"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!(span));
+                }
+            }
+            Reply::Calls(vec![("answer_question", answer)])
+        })
+    };
+    // The span only the last rejection showed.
+    let bodies = run(&fixture, &routes, plan_script(None), None).bodies;
+    let last = bodies
+        .iter()
+        .rev()
+        .map(|(_, body)| body.to_string())
+        .find(|body| body.contains("Source of the lines to change"))
+        .unwrap();
+    let section = &last[last.rfind("Source of the lines to change").unwrap()..];
+    let span = scripted::first_token(
+        &section[section.find("[source-span:").unwrap() + 1..],
+        "source-span:",
+    );
+    let review = run(&fixture, &routes, plan_script(Some(span.clone())), None).review;
+    let plan = review.questions.last().unwrap();
+    let answer = plan
+        .answer
+        .as_ref()
+        .expect("the plan is answered once its lines are shown");
+    assert!(plan.rejected_answers.len() >= 2, "{plan:#?}");
+    assert!(answer.claims[0].supporting_evidence_ids.contains(&span));
+    let qualification = qualify(&fixture, &routes, &[review.clone(), review], &[]).unwrap();
+    assert!(qualification.passed, "{qualification:#?}");
 }
 
 #[test]

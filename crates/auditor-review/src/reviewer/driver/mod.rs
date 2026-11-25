@@ -45,7 +45,7 @@ use crate::{
 use aliases::Aliases;
 use answer::{
     accept, accepted_markdown, addressable, answer_tool, draft_answer, held_summary,
-    unread_findings, wire_name as name, ANSWER_TOOL,
+    wire_name as name, ANSWER_TOOL,
 };
 pub(super) use answer::{earlier_answers, wire_name};
 pub(crate) use calls::REVIEWER_TURN;
@@ -573,14 +573,7 @@ impl Review<'_, '_> {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        let unread = unread_findings(&resolves, host.view, &self.known)
-            .into_iter()
-            .map(|finding| finding.evidence_id())
-            .collect::<Vec<_>>();
-        if unread.is_empty() {
-            return String::new();
-        }
-        match host.findings_source(&unread, "Source of the lines to change") {
+        match host.unread_source(&resolves, &self.known) {
             Ok(Some(source)) => {
                 self.known.extend(source.evidence_ids);
                 format!("{}\n", source.markdown)

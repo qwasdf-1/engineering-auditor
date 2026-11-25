@@ -1,8 +1,9 @@
 //! The citation and contradiction gates. Citations: each answer is checked
 //! again against the evidence the review showed (the pack, the questions
-//! so far, every retrieval result, and for the plan the earlier answers),
-//! and every ID an answer cites or a retrieval call issued must resolve in
-//! the inputs. Contradictions: a claim may not cite one ID both for and
+//! so far and the source attached to them, every retrieval result, the
+//! source of lines a recommendation changes that nothing else showed, and
+//! for the plan the earlier answers), and every ID an answer cites or a
+//! retrieval call issued must resolve in the inputs. Contradictions: a claim may not cite one ID both for and
 //! against itself, nor state a different number for a value a cited
 //! finding measured (`cyclomatic_complexity 12` when the finding says 31).
 //! Whether a claim's judgment is right is the usefulness rubric's call.
@@ -13,21 +14,22 @@ use serde_json::Value;
 
 use super::super::driver::{earlier_answers, EngineeringReview};
 use super::super::questions::{Question, QuestionAnswer, QuestionKind};
+use super::super::retrieval::RetrievalHost;
 use super::super::view::RepositoryView;
-use super::super::OrientationPack;
+use super::Expected;
 use crate::{EngineeringClaim, RetrievalOutcome};
 
 /// Words allowed between a measured key and the number a claim gives it.
 const FILLERS: [&str; 6] = ["of", "is", "was", "at", "has", "reaches"];
 
 pub(super) fn citation_failures(
-    view: &RepositoryView<'_>,
-    pack: &OrientationPack,
-    questions: &[Question],
+    host: &RetrievalHost<'_, '_>,
+    expected: &Expected,
     review: &EngineeringReview,
 ) -> Vec<String> {
+    let view = host.view;
     let mut failures = Vec::new();
-    let mut shown = pack.evidence_ids.clone();
+    let mut shown = expected.pack.evidence_ids.clone();
     for record in &review.retrieval {
         if record.outcome != RetrievalOutcome::Answered {
             continue;
@@ -47,8 +49,9 @@ pub(super) fn citation_failures(
         );
     }
     let mut answers: Vec<(QuestionKind, &QuestionAnswer)> = Vec::new();
-    for question in questions {
+    for (question, attached) in expected.questions.iter().zip(&expected.attached) {
         shown.extend(question.evidence_ids.iter().cloned());
+        shown.extend(attached.iter().flatten().cloned());
         let Some(answer) = review
             .questions
             .iter()
@@ -57,6 +60,36 @@ pub(super) fn citation_failures(
         else {
             continue;
         };
+        if let Err(error) = attached {
+            failures.push(format!(
+                "{}: answered, but its findings' source cannot be built: {error}",
+                question.question_id
+            ));
+        }
+        let resolves = answer
+            .recommendations
+            .iter()
+            .flat_map(|recommendation| recommendation.affected_finding_ids.iter().cloned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        // Each rejection showed what fit of the unread source, until none
+        // was left.
+        loop {
+            match host.unread_source(&resolves, &shown) {
+                Ok(Some(source)) if !source.evidence_ids.is_subset(&shown) => {
+                    shown.extend(source.evidence_ids);
+                }
+                Ok(_) => break,
+                Err(error) => {
+                    failures.push(format!(
+                        "{}: the source of the lines it changes cannot be built: {error}",
+                        question.question_id
+                    ));
+                    break;
+                }
+            }
+        }
         failures.extend(answer_failures(view, question, answer, &shown, &answers));
         answers.push((question.kind, answer));
     }
