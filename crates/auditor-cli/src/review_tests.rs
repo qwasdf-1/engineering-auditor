@@ -342,3 +342,36 @@ fn review_qualify_fails_an_unanswered_run_offline_and_rubric_lists_no_items() {
     std::fs::remove_dir_all(&root).unwrap();
     std::fs::remove_dir_all(&scratch).unwrap();
 }
+
+#[test]
+fn a_go_signature_repeating_the_blank_name_yields_a_loadable_map() {
+    let root = temp_dir("blank-parameters");
+    std::fs::write(
+        root.join("app/main.go"),
+        "package app\n\nfunc Ignore(_, _ string) {}\n",
+    )
+    .unwrap();
+    let scratch = temp_dir("blank-parameters-artifacts");
+    let report = scratch.join("audit.json");
+    crate::scan_command::run_scan(&strings(&[
+        "--repo-root",
+        root.to_str().unwrap(),
+        "--profile",
+        "full",
+        "--output",
+        report.to_str().unwrap(),
+    ]))
+    .unwrap();
+    let text = std::fs::read_to_string(&report).unwrap();
+    let reference = auditor_report::parse_repository_map_reference(&text).unwrap();
+    let map = auditor_review::load_repository_map(&report, &reference).unwrap();
+    let blanks = map
+        .symbols
+        .iter()
+        .filter(|symbol| symbol.kind == "parameter" && symbol.name == "_")
+        .map(|symbol| symbol.id.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(blanks.len(), 2);
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&scratch);
+}

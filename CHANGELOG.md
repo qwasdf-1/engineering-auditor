@@ -499,6 +499,15 @@
   not rebuilt: the run-to-run agreement gate and the usefulness rubric cover
   what it was for.
 
+### Fixed
+
+- A repository map no longer gives two symbols one id. A Go signature
+  repeating the blank name (`func f(_, _ string)`) declared two `_`
+  parameters with the declaration's span, so the review refused the map as
+  holding a duplicate symbol; 4 of the 30 corpus repositories (gitea,
+  authelia, harbor, nats-server) could not be reviewed. A repeat of an
+  identical symbol now takes an ordinal, and every first id is unchanged.
+
 ## 1.5.0 - Inline Suppressions And Structural Detectors
 
 Three detectors join the catalog, now 124. Inline suppressions arrive:

@@ -422,20 +422,25 @@ fn write_entry_points(
     Ok(())
 }
 
+/// One id per symbol. Symbols identical in kind, name, and span (Go's
+/// `_, _ string` declares two `_` parameters spanning the same declaration)
+/// take an ordinal after the first, which keeps its plain id.
 fn symbol_ids(index: &StructureIndex) -> BTreeMap<(usize, usize), String> {
-    index
-        .files()
-        .iter()
-        .enumerate()
-        .flat_map(|(file_index, file)| {
-            file.symbols
-                .iter()
-                .enumerate()
-                .map(move |(symbol_index, symbol)| {
-                    ((file_index, symbol_index), symbol_id(&file.path, symbol))
-                })
-        })
-        .collect()
+    let mut ids = BTreeMap::new();
+    for (file_index, file) in index.files().iter().enumerate() {
+        let mut seen = BTreeMap::<String, usize>::new();
+        for (symbol_index, symbol) in file.symbols.iter().enumerate() {
+            let identity = symbol_identity(&file.path, symbol);
+            let repeat = seen.entry(identity.clone()).or_default();
+            let id = match *repeat {
+                0 => sha256_digest_bytes(identity.as_bytes()),
+                ordinal => sha256_digest_bytes(format!("{identity}\0{ordinal}").as_bytes()),
+            };
+            *repeat += 1;
+            ids.insert((file_index, symbol_index), format!("symbol:{id}"));
+        }
+    }
+    ids
 }
 
 fn source_snapshot_digest(
@@ -501,15 +506,14 @@ fn file_id(path: &str) -> String {
     format!("file:{}", sha256_digest_bytes(path.as_bytes()))
 }
 
-fn symbol_id(path: &str, symbol: &StructureSymbol) -> String {
-    let identity = format!(
+fn symbol_identity(path: &str, symbol: &StructureSymbol) -> String {
+    format!(
         "{path}\0{}\0{}\0{}\0{}",
         symbol_kind(symbol.kind),
         symbol.name,
         symbol.span.start_byte,
         symbol.span.end_byte,
-    );
-    format!("symbol:{}", sha256_digest_bytes(identity.as_bytes()))
+    )
 }
 
 fn span_value(span: SourceSpan) -> Value {
