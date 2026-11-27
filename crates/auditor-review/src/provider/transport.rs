@@ -1,7 +1,8 @@
 use std::fmt;
 use std::io::Read;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::blocking::{Client, Request};
 use reqwest::header::{HeaderName, HeaderValue, RETRY_AFTER};
@@ -11,9 +12,16 @@ pub struct TransportRequest {
     pub url: String,
     pub headers: Vec<TransportHeader>,
     pub body: Vec<u8>,
+    /// How long the request may go without receiving anything: before the
+    /// response starts, or between two parts of a streamed body. A response
+    /// still arriving may run to [`RUNNING_LIMIT_FACTOR`] times this.
     pub timeout_ms: u64,
     pub max_response_bytes: usize,
 }
+
+/// A request receiving data runs to this many times its `timeout_ms`, so a
+/// slow stream finishes and a never-ending one still stops.
+pub const RUNNING_LIMIT_FACTOR: u32 = 4;
 
 pub enum TransportHeader {
     Literal {
@@ -72,32 +80,24 @@ impl Transport for HttpTransport {
 }
 
 impl HttpTransport {
+    /// Runs the request on a worker thread that hands back the response
+    /// head and each body chunk, so a stall is told from a slow stream: the
+    /// request fails after `timeout_ms` with nothing received, or once the
+    /// running limit passes.
     fn request(
         &self,
         request: TransportRequest,
         method: Method,
     ) -> Result<TransportResponse, String> {
+        let silence = Duration::from_millis(request.timeout_ms);
         let (request, max_response_bytes) = self.build_request(request, method)?;
-        let mut response = self.client()?.execute(request).map_err(|error| {
-            let kind = if error.is_timeout() {
-                "timed out"
-            } else {
-                "failed"
-            };
-            format!("HTTP transport request {kind}: {}", error.without_url())
-        })?;
-        let status = response.status().as_u16();
-        let retry_after = response
-            .headers()
-            .get(RETRY_AFTER)
-            .and_then(|value| value.to_str().ok())
-            .and_then(retry_after_seconds);
-        let body = read_bounded_body(&mut response, max_response_bytes)?;
-        Ok(TransportResponse {
-            status,
-            body,
-            retry_after,
-        })
+        let client = self.client()?.clone();
+        let (events, received) = mpsc::sync_channel(64);
+        std::thread::Builder::new()
+            .name("http-transport".to_string())
+            .spawn(move || stream_response(&client, request, &events))
+            .map_err(|error| format!("failed to start HTTP transport worker: {error}"))?;
+        collect_response(&received, silence, max_response_bytes)
     }
 
     fn build_request(
@@ -112,7 +112,10 @@ impl HttpTransport {
         let client = self.client()?;
         let mut builder = client
             .request(method.clone(), &request.url)
-            .timeout(Duration::from_millis(request.timeout_ms));
+            // A backstop for the worker: the caller gives up at the same limit.
+            .timeout(
+                Duration::from_millis(request.timeout_ms).saturating_mul(RUNNING_LIMIT_FACTOR),
+            );
         for header in request.headers {
             let (name, value) = resolve_header(header)?;
             builder = builder.header(name, value);
@@ -145,28 +148,161 @@ impl HttpTransport {
     }
 }
 
-fn read_bounded_body(reader: &mut impl Read, max_response_bytes: usize) -> Result<Vec<u8>, String> {
-    let mut body = Vec::new();
-    Read::by_ref(reader)
-        .take(max_response_bytes.saturating_add(1) as u64)
-        .read_to_end(&mut body)
-        .map_err(|error| {
-            // The request's deadline covers its body: a stream still
-            // arriving when it passes is a timeout, not a broken connection.
-            let timed_out = error.kind() == std::io::ErrorKind::TimedOut
-                || error
-                    .get_ref()
-                    .and_then(|inner| inner.downcast_ref::<reqwest::Error>())
-                    .is_some_and(reqwest::Error::is_timeout);
-            let kind = if timed_out { "timed out" } else { "failed" };
-            format!("reading the HTTP response {kind}: {error}")
-        })?;
-    if body.len() > max_response_bytes {
-        return Err(format!(
-            "HTTP response exceeds {max_response_bytes} byte budget"
-        ));
+enum ResponseEvent {
+    Head {
+        status: u16,
+        retry_after: Option<Duration>,
+    },
+    Chunk(Vec<u8>),
+    End,
+    Failed(String),
+}
+
+/// Sends the response head, then each body chunk as it arrives; stops when
+/// the caller has gone.
+fn stream_response(client: &Client, request: Request, events: &SyncSender<ResponseEvent>) {
+    let mut response = match client.execute(request) {
+        Ok(response) => response,
+        Err(error) => {
+            let kind = if error.is_timeout() {
+                "timed out"
+            } else {
+                "failed"
+            };
+            let _ = events.send(ResponseEvent::Failed(format!(
+                "HTTP transport request {kind}: {}",
+                error.without_url()
+            )));
+            return;
+        }
+    };
+    let head = ResponseEvent::Head {
+        status: response.status().as_u16(),
+        retry_after: response
+            .headers()
+            .get(RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(retry_after_seconds),
+    };
+    if events.send(head).is_err() {
+        return;
     }
-    Ok(body)
+    let mut buffer = vec![0u8; 16 * 1024];
+    loop {
+        let event = match response.read(&mut buffer) {
+            Ok(0) => ResponseEvent::End,
+            Ok(read) => ResponseEvent::Chunk(buffer[..read].to_vec()),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => ResponseEvent::Failed(body_error(&error)),
+        };
+        let last = !matches!(event, ResponseEvent::Chunk(_));
+        if events.send(event).is_err() || last {
+            return;
+        }
+    }
+}
+
+fn body_error(error: &std::io::Error) -> String {
+    // The request's backstop deadline covers its body: a stream still
+    // arriving when it passes is a timeout, not a broken connection.
+    let timed_out = error.kind() == std::io::ErrorKind::TimedOut
+        || error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<reqwest::Error>())
+            .is_some_and(reqwest::Error::is_timeout);
+    let kind = if timed_out { "timed out" } else { "failed" };
+    format!("reading the HTTP response {kind}: {error}")
+}
+
+/// Gathers the worker's events into a response, failing on `silence` with
+/// nothing received, past the running limit, or past the byte budget.
+fn collect_response(
+    events: &Receiver<ResponseEvent>,
+    silence: Duration,
+    max_response_bytes: usize,
+) -> Result<TransportResponse, String> {
+    let limit = silence.saturating_mul(RUNNING_LIMIT_FACTOR);
+    let deadline = Instant::now() + limit;
+    let mut partial = PartialResponse {
+        head: None,
+        body: Vec::new(),
+        max_response_bytes,
+    };
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match events.recv_timeout(silence.min(left)) {
+            Ok(event) => {
+                if let Some(response) = partial.take(event)? {
+                    return Ok(response);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(partial.timed_out(left <= silence, silence, limit));
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err("HTTP transport worker stopped without a response".to_string());
+            }
+        }
+    }
+}
+
+/// A response as far as its events have arrived.
+struct PartialResponse {
+    head: Option<(u16, Option<Duration>)>,
+    body: Vec<u8>,
+    max_response_bytes: usize,
+}
+
+impl PartialResponse {
+    /// Adds one event; the finished response once the body has ended.
+    fn take(&mut self, event: ResponseEvent) -> Result<Option<TransportResponse>, String> {
+        match event {
+            ResponseEvent::Head {
+                status,
+                retry_after,
+            } => self.head = Some((status, retry_after)),
+            ResponseEvent::Chunk(chunk) => {
+                self.body.extend_from_slice(&chunk);
+                if self.body.len() > self.max_response_bytes {
+                    return Err(format!(
+                        "HTTP response exceeds {} byte budget",
+                        self.max_response_bytes
+                    ));
+                }
+            }
+            ResponseEvent::Failed(message) => return Err(message),
+            ResponseEvent::End => {
+                let (status, retry_after) = self
+                    .head
+                    .ok_or("HTTP transport worker ended before the response head")?;
+                return Ok(Some(TransportResponse {
+                    status,
+                    body: std::mem::take(&mut self.body),
+                    retry_after,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    fn timed_out(&self, past_limit: bool, silence: Duration, limit: Duration) -> String {
+        let stage = if self.head.is_some() {
+            "reading the HTTP response"
+        } else {
+            "HTTP transport request"
+        };
+        if past_limit {
+            format!(
+                "{stage} timed out: still running after {} s",
+                limit.as_secs()
+            )
+        } else {
+            format!(
+                "{stage} timed out: nothing received for {} s",
+                silence.as_secs()
+            )
+        }
+    }
 }
 
 /// A `Retry-After` value in delay seconds.
@@ -197,8 +333,6 @@ fn resolve_header(header: TransportHeader) -> Result<(HeaderName, HeaderValue), 
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
-
     use super::*;
 
     fn request(max_response_bytes: usize) -> TransportRequest {
@@ -222,7 +356,7 @@ mod tests {
         assert_eq!(request.method(), Method::POST);
         assert_eq!(request.url().as_str(), "http://127.0.0.1:8080/v1/responses");
         assert_eq!(request.headers()["content-type"], "application/json");
-        assert_eq!(request.timeout(), Some(&Duration::from_millis(2_000)));
+        assert_eq!(request.timeout(), Some(&Duration::from_millis(8_000)));
         assert_eq!(
             request.body().and_then(|body| body.as_bytes()),
             Some(br#"{"probe":true}"#.as_slice())
@@ -234,37 +368,94 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn response_reader_enforces_exact_byte_budget() {
-        assert_eq!(
-            read_bounded_body(&mut Cursor::new(b"1234"), 4).unwrap(),
-            b"1234"
-        );
-        let error = read_bounded_body(&mut Cursor::new(b"12345"), 4).unwrap_err();
-        assert!(error.contains("exceeds 4 byte budget"));
+    /// Serves one HTTP/1.1 response on a local port: the head, then each
+    /// body part after its delay.
+    fn serve(parts: Vec<(u64, &'static str)>) -> String {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = [0u8; 4096];
+            let _ = stream.read(&mut head);
+            let length: usize = parts.iter().map(|(_, part)| part.len()).sum();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {length}\r\n\r\n"
+            );
+            for (delay, part) in parts {
+                std::thread::sleep(Duration::from_millis(delay));
+                if stream.write_all(part.as_bytes()).is_err() {
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(2_000));
+        });
+        format!("http://{address}/v1/chat/completions")
+    }
+
+    fn post(
+        url: String,
+        timeout_ms: u64,
+        max_response_bytes: usize,
+    ) -> Result<TransportResponse, String> {
+        HttpTransport::default().post(TransportRequest {
+            url,
+            headers: Vec::new(),
+            body: b"{}".to_vec(),
+            timeout_ms,
+            max_response_bytes,
+        })
     }
 
     #[test]
-    fn a_body_still_arriving_at_the_deadline_is_a_timeout() {
-        struct Stalled(std::io::ErrorKind);
-        impl Read for Stalled {
-            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
-                Err(std::io::Error::new(
-                    self.0,
-                    "request or response body error",
-                ))
-            }
-        }
-        let error = read_bounded_body(&mut Stalled(std::io::ErrorKind::TimedOut), 4).unwrap_err();
+    fn a_stream_still_arriving_past_the_timeout_is_kept() {
+        let parts = vec![(0, "ab"), (150, "cd"), (150, "ef"), (150, "gh")];
+        let response = post(serve(parts), 300, 64).unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"abcdefgh");
+    }
+
+    #[test]
+    fn a_stream_that_stops_arriving_times_out_after_the_silence() {
+        let started = Instant::now();
+        let error = post(serve(vec![(0, "ab"), (1_500, "cd")]), 300, 64).unwrap_err();
         assert!(
-            error.starts_with("reading the HTTP response timed out"),
+            error.starts_with("reading the HTTP response timed out: nothing received"),
             "{error}"
         );
-        let error = read_bounded_body(&mut Stalled(std::io::ErrorKind::Other), 4).unwrap_err();
-        assert!(
-            error.starts_with("reading the HTTP response failed"),
-            "{error}"
+        assert!(started.elapsed() < Duration::from_millis(1_000));
+    }
+
+    #[test]
+    fn a_stream_past_the_running_limit_times_out() {
+        // 100 ms gaps under a 250 ms silence; the limit is 1 s, the stream 1.5 s.
+        let parts = std::iter::once((0, "a"))
+            .chain(std::iter::repeat_n((100, "b"), 15))
+            .collect();
+        let error = post(serve(parts), 250, 64).unwrap_err();
+        assert!(error.contains("timed out: still running after"), "{error}");
+    }
+
+    #[test]
+    fn the_response_body_keeps_its_exact_byte_budget() {
+        assert_eq!(
+            post(serve(vec![(0, "1234")]), 1_000, 4).unwrap().body,
+            b"1234"
         );
+        let error = post(serve(vec![(0, "12345")]), 1_000, 4).unwrap_err();
+        assert!(error.contains("exceeds 4 byte budget"), "{error}");
+    }
+
+    #[test]
+    fn a_body_error_from_the_backstop_deadline_is_a_timeout() {
+        let timed_out = std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "request or response body error",
+        );
+        assert!(body_error(&timed_out).starts_with("reading the HTTP response timed out"));
+        let broken = std::io::Error::other("request or response body error");
+        assert!(body_error(&broken).starts_with("reading the HTTP response failed"));
     }
 
     #[test]

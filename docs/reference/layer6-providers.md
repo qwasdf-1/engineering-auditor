@@ -21,8 +21,11 @@ and checks is in [Layer 6](./layer6-llm-review.md).
   but not widen it.
 
 Requests, input bytes, and cost are cumulative; `max_output_tokens` is each
-request's allowance and `timeout_ms` each call's. A request that returns no
-model output counts against the cost budget only. A known-cost provider must
+request's allowance. `timeout_ms` is how long a call may go without
+receiving anything, before its response starts or between two parts of a
+streamed body; a response still arriving runs to four times `timeout_ms`. An
+unstreamed response arrives whole, so for it `timeout_ms` bounds the call. A
+request that returns no model output counts against the cost budget only. A known-cost provider must
 declare a positive per-request estimate in micro-USD and a zero-cost one
 cannot; an unknown-cost route needs `allow_unknown_cost` and has no
 predictive cost ceiling.

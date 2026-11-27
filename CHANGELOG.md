@@ -507,6 +507,14 @@
   holding a duplicate symbol; 4 of the 30 corpus repositories (gitea,
   authelia, harbor, nats-server) could not be reviewed. A repeat of an
   identical symbol now takes an ordinal, and every first id is unchanged.
+- A provider call's `timeout_ms` bounds silence, not the whole call. A
+  streamed answer still arriving was cut at the limit and retried from the
+  start, which failed the same way: on NVIDIA NIM, Kimi K3.1 Pro streams
+  about 20 tokens a second after a minute's wait, and its answer turns
+  reason at length, so 49% of remediation-plan and 38% of architecture
+  requests in the 30-repository corpus timed out. A call now fails after
+  `timeout_ms` with nothing received, and a response still arriving runs to
+  four times it. Routes are unchanged, so stopped reviews still resume.
 
 ## 1.5.0 - Inline Suppressions And Structural Detectors
 
