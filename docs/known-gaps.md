@@ -68,6 +68,11 @@ What Engineering Auditor does not do, or does only partly, as of 1.5.0.
 
 - `churn_complexity_hotspot` reads Git history; in a shallow clone it has
   none and reports nothing.
+- `churn_complexity_hotspot` flags files in the repository's top quartile
+  of both complexity and growth, so its cutoffs move with every other
+  file. Simplifying a flagged file can lower the growth cutoff enough
+  that the next complex file is flagged instead, and a baseline gate then
+  reports it as new.
 - The `graph-analysis` detectors read an externally produced repository
   graph and co-edit journal (`--repo-graph`, `--co-edit-journal`). Without
   them they report `missing_input` and no findings.
