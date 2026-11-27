@@ -23,6 +23,7 @@ mod conversation;
 mod import_facts;
 mod progress;
 mod record;
+mod revision;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -43,10 +44,7 @@ use crate::{
 };
 
 use aliases::Aliases;
-use answer::{
-    accept, accepted_markdown, addressable, answer_tool, draft_answer, held_summary,
-    wire_name as name, ANSWER_TOOL,
-};
+use answer::{accept, accepted_markdown, answer_tool, wire_name as name, ANSWER_TOOL};
 pub(super) use answer::{earlier_answers, wire_name};
 pub(crate) use calls::REVIEWER_TURN;
 use calls::{Caller, TurnOutcome};
@@ -55,6 +53,7 @@ pub use record::{
     canonical_digest, CheckRequester, EngineeringReview, PatchCheckRecord, ProjectionSummary,
     QuestionRecord, QuestionStatus, ReviewCall, Spend, ENGINEERING_REVIEW_SCHEMA_VERSION,
 };
+use revision::{addressable, draft_answer, held_summary};
 
 const CHECK_TOOL: &str = "check_patch";
 /// Patches one review may check by default; each check is a scan.
