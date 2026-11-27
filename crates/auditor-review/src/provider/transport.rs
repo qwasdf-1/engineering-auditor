@@ -1,6 +1,6 @@
 use std::fmt;
 use std::io::Read;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -80,8 +80,8 @@ impl Transport for HttpTransport {
 }
 
 impl HttpTransport {
-    /// Runs the request on a worker thread that hands back the response
-    /// head and each body chunk, so a stall is told from a slow stream: the
+    /// Runs the request on a worker thread that reports each part of the
+    /// response as it arrives, so a stall is told from a slow stream: the
     /// request fails after `timeout_ms` with nothing received, or once the
     /// running limit passes.
     fn request(
@@ -95,9 +95,13 @@ impl HttpTransport {
         let (events, received) = mpsc::sync_channel(64);
         std::thread::Builder::new()
             .name("http-transport".to_string())
-            .spawn(move || stream_response(&client, request, &events))
+            .spawn(move || {
+                let arrived = || events.send(Progress::Arrived).is_ok();
+                let response = read_response(&client, request, max_response_bytes, arrived);
+                let _ = events.send(Progress::Done(response));
+            })
             .map_err(|error| format!("failed to start HTTP transport worker: {error}"))?;
-        collect_response(&received, silence, max_response_bytes)
+        wait_for_response(&received, silence)
     }
 
     fn build_request(
@@ -148,58 +152,58 @@ impl HttpTransport {
     }
 }
 
-enum ResponseEvent {
-    Head {
-        status: u16,
-        retry_after: Option<Duration>,
-    },
-    Chunk(Vec<u8>),
-    End,
-    Failed(String),
+enum Progress {
+    /// The response head or a part of its body arrived.
+    Arrived,
+    Done(Result<TransportResponse, String>),
 }
 
-/// Sends the response head, then each body chunk as it arrives; stops when
-/// the caller has gone.
-fn stream_response(client: &Client, request: Request, events: &SyncSender<ResponseEvent>) {
-    let mut response = match client.execute(request) {
-        Ok(response) => response,
-        Err(error) => {
-            let kind = if error.is_timeout() {
-                "timed out"
-            } else {
-                "failed"
-            };
-            let _ = events.send(ResponseEvent::Failed(format!(
-                "HTTP transport request {kind}: {}",
-                error.without_url()
-            )));
-            return;
-        }
-    };
-    let head = ResponseEvent::Head {
-        status: response.status().as_u16(),
-        retry_after: response
-            .headers()
-            .get(RETRY_AFTER)
-            .and_then(|value| value.to_str().ok())
-            .and_then(retry_after_seconds),
-    };
-    if events.send(head).is_err() {
-        return;
-    }
+/// Executes the request and reads its body within the byte budget, calling
+/// `arrived` as each part comes in; stops once the caller has gone.
+fn read_response(
+    client: &Client,
+    request: Request,
+    max_response_bytes: usize,
+    mut arrived: impl FnMut() -> bool,
+) -> Result<TransportResponse, String> {
+    let mut response = client.execute(request).map_err(request_error)?;
+    let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get(RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(retry_after_seconds);
+    let mut body = Vec::new();
     let mut buffer = vec![0u8; 16 * 1024];
-    loop {
-        let event = match response.read(&mut buffer) {
-            Ok(0) => ResponseEvent::End,
-            Ok(read) => ResponseEvent::Chunk(buffer[..read].to_vec()),
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error) => ResponseEvent::Failed(body_error(&error)),
-        };
-        let last = !matches!(event, ResponseEvent::Chunk(_));
-        if events.send(event).is_err() || last {
-            return;
+    while arrived() {
+        match response.read(&mut buffer) {
+            Ok(0) => {
+                return Ok(TransportResponse {
+                    status,
+                    body,
+                    retry_after,
+                })
+            }
+            Ok(read) => body.extend_from_slice(&buffer[..read]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(body_error(&error)),
+        }
+        if body.len() > max_response_bytes {
+            return Err(format!(
+                "HTTP response exceeds {max_response_bytes} byte budget"
+            ));
         }
     }
+    Err("HTTP transport caller stopped waiting".to_string())
+}
+
+fn request_error(error: reqwest::Error) -> String {
+    let kind = if error.is_timeout() {
+        "timed out"
+    } else {
+        "failed"
+    };
+    format!("HTTP transport request {kind}: {}", error.without_url())
 }
 
 fn body_error(error: &std::io::Error) -> String {
@@ -214,93 +218,35 @@ fn body_error(error: &std::io::Error) -> String {
     format!("reading the HTTP response {kind}: {error}")
 }
 
-/// Gathers the worker's events into a response, failing on `silence` with
-/// nothing received, past the running limit, or past the byte budget.
-fn collect_response(
-    events: &Receiver<ResponseEvent>,
+/// Waits for the worker's response, failing after `silence` with nothing
+/// received or once the running limit passes.
+fn wait_for_response(
+    events: &Receiver<Progress>,
     silence: Duration,
-    max_response_bytes: usize,
 ) -> Result<TransportResponse, String> {
     let limit = silence.saturating_mul(RUNNING_LIMIT_FACTOR);
     let deadline = Instant::now() + limit;
-    let mut partial = PartialResponse {
-        head: None,
-        body: Vec::new(),
-        max_response_bytes,
-    };
+    let mut stage = "HTTP transport request";
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         match events.recv_timeout(silence.min(left)) {
-            Ok(event) => {
-                if let Some(response) = partial.take(event)? {
-                    return Ok(response);
-                }
+            Ok(Progress::Arrived) => stage = "reading the HTTP response",
+            Ok(Progress::Done(response)) => return response,
+            Err(RecvTimeoutError::Timeout) if left <= silence => {
+                return Err(format!(
+                    "{stage} timed out: still running after {} s",
+                    limit.as_secs()
+                ))
             }
             Err(RecvTimeoutError::Timeout) => {
-                return Err(partial.timed_out(left <= silence, silence, limit));
+                return Err(format!(
+                    "{stage} timed out: nothing received for {} s",
+                    silence.as_secs()
+                ))
             }
             Err(RecvTimeoutError::Disconnected) => {
-                return Err("HTTP transport worker stopped without a response".to_string());
+                return Err("HTTP transport worker stopped without a response".to_string())
             }
-        }
-    }
-}
-
-/// A response as far as its events have arrived.
-struct PartialResponse {
-    head: Option<(u16, Option<Duration>)>,
-    body: Vec<u8>,
-    max_response_bytes: usize,
-}
-
-impl PartialResponse {
-    /// Adds one event; the finished response once the body has ended.
-    fn take(&mut self, event: ResponseEvent) -> Result<Option<TransportResponse>, String> {
-        match event {
-            ResponseEvent::Head {
-                status,
-                retry_after,
-            } => self.head = Some((status, retry_after)),
-            ResponseEvent::Chunk(chunk) => {
-                self.body.extend_from_slice(&chunk);
-                if self.body.len() > self.max_response_bytes {
-                    return Err(format!(
-                        "HTTP response exceeds {} byte budget",
-                        self.max_response_bytes
-                    ));
-                }
-            }
-            ResponseEvent::Failed(message) => return Err(message),
-            ResponseEvent::End => {
-                let (status, retry_after) = self
-                    .head
-                    .ok_or("HTTP transport worker ended before the response head")?;
-                return Ok(Some(TransportResponse {
-                    status,
-                    body: std::mem::take(&mut self.body),
-                    retry_after,
-                }));
-            }
-        }
-        Ok(None)
-    }
-
-    fn timed_out(&self, past_limit: bool, silence: Duration, limit: Duration) -> String {
-        let stage = if self.head.is_some() {
-            "reading the HTTP response"
-        } else {
-            "HTTP transport request"
-        };
-        if past_limit {
-            format!(
-                "{stage} timed out: still running after {} s",
-                limit.as_secs()
-            )
-        } else {
-            format!(
-                "{stage} timed out: nothing received for {} s",
-                silence.as_secs()
-            )
         }
     }
 }
