@@ -16,8 +16,9 @@ use std::time::Duration;
 
 use auditor_review::{
     run_engineering_review, AgentBudget, AgentEvents, AgentLaunch, AgentRoute, AgentRuntime,
-    AgentRuntimeKind, AgentSession, EngineeringReview, HostedConsent, Question, QuestionStatus,
-    ReviewRoute, ReviewSetup, AGENT_ROUTE_SCHEMA_VERSION, DEFAULT_PATCH_CHECKS,
+    AgentRuntimeKind, AgentSession, EngineeringReview, HostedConsent, Question, QuestionKind,
+    QuestionStatus, RecommendationChecker, ReviewRoute, ReviewSetup, AGENT_ROUTE_SCHEMA_VERSION,
+    DEFAULT_PATCH_CHECKS,
 };
 use fixture::{Fixture, PYTHON_APP};
 use scripted::{good_answer, prompts, status, templates, without_ids, Step};
@@ -198,6 +199,16 @@ fn agent_review(
     script: Script,
     consent: bool,
 ) -> (Result<EngineeringReview, String>, Vec<Seen>) {
+    checked_review(fixture, route, script, consent, None)
+}
+
+fn checked_review(
+    fixture: &Fixture,
+    route: &AgentRoute,
+    script: Script,
+    consent: bool,
+    checker: Option<&dyn RecommendationChecker>,
+) -> (Result<EngineeringReview, String>, Vec<Seen>) {
     let runtime = FakeRuntime {
         questions: fixture.view().questions(&templates()).unwrap(),
         script,
@@ -220,7 +231,7 @@ fn agent_review(
                 allow_hosted: consent,
                 allow_anonymous: false,
             },
-            checker: None,
+            checker,
             max_patch_checks: DEFAULT_PATCH_CHECKS,
             resume: None,
             checkpoint: None,
@@ -340,6 +351,43 @@ fn a_foreign_tool_or_a_silent_runtime_stops_the_review() {
         Some("the agent runtime went silent")
     );
     assert_eq!(review.calls.len(), 1);
+}
+
+/// A patch check slower than the route's silence limit.
+struct SlowChecker;
+
+impl RecommendationChecker for SlowChecker {
+    fn check(&self, _: &str, cited_findings: &[String]) -> Value {
+        thread::sleep(Duration::from_millis(1500));
+        json!({"verdict": "verified", "step": null, "reason": null,
+            "resolved_findings": cited_findings, "remaining_findings": [], "added_findings": []})
+    }
+}
+
+#[test]
+fn a_runtime_waiting_on_a_slow_patch_check_is_not_silent() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let route = agent_route(16, 1);
+    const PATCH: &str = "--- a/app/core/audit.py\n+++ b/app/core/audit.py\n@@ -1,1 +1,1 @@\n-from app.store.db import Store\n+import app.store.db\n";
+    let checking: Script = Arc::new(|step, results| {
+        if step.question.kind == QuestionKind::SharedRootCause && results.is_empty() {
+            let resolves = &step.question.finding_ids[..2];
+            Act::Calls(vec![(
+                "check_patch",
+                json!({"patch": PATCH, "resolves": resolves}),
+            )])
+        } else {
+            reviewer(step, results)
+        }
+    });
+    let (review, sessions) = checked_review(&fixture, &route, checking, true, Some(&SlowChecker));
+    let review = review.unwrap();
+    assert!(review.stopped.is_none(), "{:?}", review.stopped);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(review.spend.patch_checks, 1);
+    assert!(sessions
+        .iter()
+        .any(|seen| seen.results[0].contains("verified")));
 }
 
 #[test]

@@ -400,6 +400,9 @@ impl<'a> AgentCaller<'a> {
             answer(session, tools, &call, seen, max_calls)
         };
         let _ = call.reply.send(text);
+        // The runtime waited on EA (a patch check can take minutes), so its
+        // silence counts from the result.
+        seen.heard = Instant::now();
         (spent && seen.answer.is_none()).then_some(End::Spent)
     }
 
