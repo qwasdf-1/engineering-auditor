@@ -1,5 +1,6 @@
 //! The agent route: each question is one session on an agent runtime
-//! (Claude Code), which reaches a model through the runtime's own login.
+//! (Claude Code or OpenCode), which reaches a model through the runtime's
+//! own login.
 //! EA serves the question's tools over a local MCP endpoint ([`endpoint`])
 //! and answers every call through the question's session, as the direct
 //! route answers a provider turn's calls; the runtime gets no tool of its
@@ -11,6 +12,7 @@
 
 mod claude_code;
 mod endpoint;
+mod opencode;
 
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -31,6 +33,7 @@ use crate::{
 
 pub use claude_code::ClaudeCodeRuntime;
 use endpoint::{Endpoint, McpCall};
+pub use opencode::OpencodeRuntime;
 
 pub const AGENT_ROUTE_SCHEMA_VERSION: u32 = 1;
 /// How long a runtime has to end its session after the answer is accepted.
@@ -57,12 +60,15 @@ pub struct AgentRoute {
 #[serde(rename_all = "snake_case")]
 pub enum AgentRuntimeKind {
     ClaudeCode,
+    /// OpenCode; its model is named `provider/model`.
+    Opencode,
 }
 
 impl AgentRuntimeKind {
     pub fn id(self) -> &'static str {
         match self {
             Self::ClaudeCode => "claude_code",
+            Self::Opencode => "opencode",
         }
     }
 }

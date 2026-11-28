@@ -8,8 +8,8 @@
   "required": ["schema_version", "runtime", "model", "question_budget", "max_silence_seconds"],
   "properties": {
     "schema_version": { "type": "integer", "const": 1 },
-    "runtime": { "type": "string", "enum": ["claude_code"] },
-    "model": { "type": "string", "minLength": 1, "description": "The model, as the runtime names it." },
+    "runtime": { "type": "string", "enum": ["claude_code", "opencode"] },
+    "model": { "type": "string", "minLength": 1, "description": "The model, as the runtime names it; OpenCode names it `provider/model`." },
     "question_budget": {
       "type": "object",
       "additionalProperties": false,

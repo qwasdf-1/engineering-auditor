@@ -47,7 +47,7 @@ use crate::{
 
 pub use agent::{
     AgentBudget, AgentEvents, AgentLaunch, AgentRoute, AgentRuntime, AgentRuntimeKind,
-    AgentSession, ClaudeCodeRuntime, AGENT_ROUTE_SCHEMA_VERSION,
+    AgentSession, ClaudeCodeRuntime, OpencodeRuntime, AGENT_ROUTE_SCHEMA_VERSION,
 };
 use aliases::Aliases;
 use answer::wire_name as name;

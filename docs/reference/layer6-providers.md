@@ -121,24 +121,49 @@ complete after credential-header redaction.
 `review run --agent-route route.json` asks each question in one session on
 an agent runtime instead of in provider requests
 (`contracts/agent-route-v1.schema.json`). The runtime reaches its model on
-its own login, so no key is configured in EA. Claude Code (`claude_code`)
-is the only runtime; `--claude-executable` names its binary (default
-`claude` on `PATH`), and a Claude subscription login works.
+its own login, so no key is configured in EA. The runtimes are Claude Code
+(`claude_code`), where a Claude subscription login works, and OpenCode
+(`opencode`), which names its model `provider/model` and uses the
+providers the operator has logged in to. `--agent-executable` names the
+runtime's binary (default `claude` or `opencode` on `PATH`).
 
 EA serves the question's tools on a loopback MCP endpoint over HTTP, and
 each session's calls must carry its own random bearer token. Each call is
-validated and answered as on the direct route. Each session runs
-`claude -p --restricted --tools "" --strict-mcp-config` with EA's
-instructions as its system prompt. It starts in an empty directory, its
-environment holds only `HOME`, `PATH`, `USER`, and `LANG`, and it keeps no
-session. So the runtime loads no user or project instructions, settings,
-skills, hooks, or memory, and offers only EA's tools. It still adds its own
-short preamble and an environment note to the system prompt.
+validated and answered as on the direct route. Either runtime starts in an
+empty directory, with an environment that holds only `HOME`, `PATH`,
+`USER`, and `LANG`, and with EA's instructions as its system prompt. Each
+runtime still adds its own short preamble and an environment note to that
+prompt.
+
+- **Claude Code.** Each session runs
+  `claude -p --restricted --tools "" --strict-mcp-config` and keeps no
+  session. The runtime loads no user or project instructions, settings,
+  skills, hooks, or memory. The session's opening event must show EA's
+  server connected and no tool but EA's.
+- **OpenCode.** Each question starts its own `opencode serve` on the
+  loopback interface, behind a one-time password EA generates.
+  - **Config.** EA writes the server's whole config
+    (`OPENCODE_CONFIG_CONTENT`): EA's MCP server, a reviewer agent whose
+    tools and permissions allow only EA's, and no instructions or
+    snapshots. Its config directory is empty, and project config and Claude
+    Code files are switched off.
+  - **Session rule.** The session itself carries a rule that denies every
+    action but EA's tools.
+  - **Preflight.** First, a session on the same server runs on EA's own
+    loopback fake model, named with the question's model ID. The fake
+    calls OpenCode's built-in tools one by one. The question runs only if
+    EA's server connected, every model request offered exactly EA's tools,
+    and every other call was refused. A route whose model is
+    `ea-preflight/<model>` runs the whole route on that fake, at no cost.
+  - **Watching and cleanup.** The question's session is watched on the
+    server's event stream. Both sessions are deleted from the operator's
+    OpenCode database when the question ends.
 
 A session's files go in `<output>.sessions/`, or in a temporary directory
-when there is no `--output`. They are its MCP config (mode 0600, deleted
-when the session ends), the system prompt, and the stream-json log. Patch
-checks leave this directory out.
+when there is no `--output`. For Claude Code these are the MCP config
+(mode 0600, deleted when the session ends), the system prompt, and the
+stream-json log. For OpenCode they are the server's log and the event log.
+Patch checks leave this directory out.
 
 EA cannot see the runtime's model requests, so a question is bounded by
 `question_budget.max_tool_calls` and `max_seconds`. The last two calls take
@@ -146,15 +171,15 @@ only an answer, and a question past either limit is unanswered. These stop
 the review:
 
 - the runtime is silent for `max_silence_seconds`;
-- it fails or exits without a result;
+- it fails, exits without a result, or fails its preflight;
 - EA's server does not connect;
 - the runtime offers a tool that is not EA's, or a call to one returns
   without an error.
 
 A call to a tool the runtime does not offer is refused by the runtime and
 is not counted. The record has one call per session, with the runtime's
-reported usage, target `claude_code` and the route's model, and a finish
-reason (`answered`, `ended`, `spent`, `timed_out`, `silent`,
+reported usage, target `claude_code` or `opencode` and the route's model,
+and a finish reason (`answered`, `ended`, `spent`, `timed_out`, `silent`,
 `foreign_tool`, or `failed`). Hosted-review consent is required as for any
 hosted route.
 

@@ -18,10 +18,10 @@ use auditor_detectors::{
 use auditor_report::parse_repository_map_reference;
 use auditor_review::{
     load_and_validate_repository_map, load_history_digest, run_engineering_review, AgentRoute,
-    AgentRuntimeKind, ClaudeCodeRuntime, EngineeringReview, HostedConsent, HttpTransport,
-    QuestionTemplateBundle, RecommendationChecker, RepositoryView, ReviewBrief,
-    ReviewPromptBundleV2, ReviewRoute, ReviewRoutesV2, ReviewSetup, TranscriptRecorder,
-    DEFAULT_PATCH_CHECKS,
+    AgentRuntime, AgentRuntimeKind, ClaudeCodeRuntime, EngineeringReview, HostedConsent,
+    HttpTransport, OpencodeRuntime, QuestionTemplateBundle, RecommendationChecker, RepositoryView,
+    ReviewBrief, ReviewPromptBundleV2, ReviewRoute, ReviewRoutesV2, ReviewSetup,
+    TranscriptRecorder, DEFAULT_PATCH_CHECKS,
 };
 use auditor_scan::{PatchChecker, TestCommand};
 use serde_json::Value;
@@ -38,7 +38,7 @@ struct Options {
     repo_root: Option<PathBuf>,
     routes: Option<PathBuf>,
     agent_route: Option<PathBuf>,
-    claude_executable: Option<PathBuf>,
+    agent_executable: Option<PathBuf>,
     brief: Option<PathBuf>,
     history: Option<PathBuf>,
     check_patches: bool,
@@ -63,7 +63,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             "--repo-root" => options.repo_root = Some(path()?),
             "--routes" => options.routes = Some(path()?),
             "--agent-route" => options.agent_route = Some(path()?),
-            "--claude-executable" => options.claude_executable = Some(path()?),
+            "--agent-executable" => options.agent_executable = Some(path()?),
             "--brief" => options.brief = Some(path()?),
             "--history" => options.history = Some(path()?),
             "--transcript" => options.transcript = Some(path()?),
@@ -246,8 +246,9 @@ fn review(options: Options) -> Result<String, String> {
 /// The review's route, as the operator gave it.
 enum Routes {
     Direct(ReviewRoutesV2),
-    /// The route, and the runtime that runs its sessions.
-    Agent(AgentRoute, ClaudeCodeRuntime),
+    /// The route, the runtime that runs its sessions, and their
+    /// directory.
+    Agent(AgentRoute, Box<dyn AgentRuntime>, PathBuf),
 }
 
 impl Routes {
@@ -264,17 +265,23 @@ impl Routes {
                     || std::env::temp_dir().join(format!("auditor-agent-{}", std::process::id())),
                     |output| PathBuf::from(format!("{}.sessions", output.display())),
                 );
-                let executable = options
-                    .claude_executable
-                    .clone()
-                    .unwrap_or_else(|| PathBuf::from("claude"));
-                let runtime = match route.runtime {
-                    AgentRuntimeKind::ClaudeCode => ClaudeCodeRuntime {
-                        executable,
-                        work_dir,
-                    },
+                let executable = |default: &str| {
+                    options
+                        .agent_executable
+                        .clone()
+                        .unwrap_or_else(|| PathBuf::from(default))
                 };
-                Self::Agent(route, runtime)
+                let runtime: Box<dyn AgentRuntime> = match route.runtime {
+                    AgentRuntimeKind::ClaudeCode => Box::new(ClaudeCodeRuntime {
+                        executable: executable("claude"),
+                        work_dir: work_dir.clone(),
+                    }),
+                    AgentRuntimeKind::Opencode => Box::new(OpencodeRuntime {
+                        executable: executable("opencode"),
+                        work_dir: work_dir.clone(),
+                    }),
+                };
+                Self::Agent(route, runtime, work_dir)
             }
             _ => return Err("review run requires --routes or --agent-route, not both".to_string()),
         })
@@ -284,7 +291,7 @@ impl Routes {
     fn sessions(&self) -> Option<&PathBuf> {
         match self {
             Self::Direct(_) => None,
-            Self::Agent(_, runtime) => Some(&runtime.work_dir),
+            Self::Agent(_, _, work_dir) => Some(work_dir),
         }
     }
 
@@ -299,7 +306,10 @@ impl Routes {
                 transport,
                 transcript,
             },
-            Self::Agent(route, runtime) => ReviewRoute::Agent { route, runtime },
+            Self::Agent(route, runtime, _) => ReviewRoute::Agent {
+                route,
+                runtime: runtime.as_ref(),
+            },
         }
     }
 }

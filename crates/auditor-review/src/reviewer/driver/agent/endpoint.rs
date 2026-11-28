@@ -43,38 +43,65 @@ struct Open {
 }
 
 pub(super) struct Endpoint {
-    address: SocketAddr,
+    listener: Loopback,
     open: Arc<Mutex<Open>>,
+}
+
+/// A listener on the loopback interface that serves each connection on
+/// its own thread until it is dropped.
+pub(super) struct Loopback {
+    address: SocketAddr,
     stopping: Arc<AtomicBool>,
 }
 
-impl Endpoint {
-    pub(super) fn start(events: Sender<Event>) -> Result<Self, String> {
+impl Loopback {
+    pub(super) fn start(
+        what: &str,
+        serve: impl Fn(TcpStream) + Clone + Send + 'static,
+    ) -> Result<Self, String> {
         let listener = TcpListener::bind("127.0.0.1:0")
-            .map_err(|error| format!("the review's MCP endpoint could not bind: {error}"))?;
+            .map_err(|error| format!("{what} could not bind: {error}"))?;
         let address = listener.local_addr().map_err(|error| error.to_string())?;
-        let open = Arc::new(Mutex::new(Open::default()));
         let stopping = Arc::new(AtomicBool::new(false));
-        let (shared, stop) = (open.clone(), stopping.clone());
+        let stop = stopping.clone();
         thread::spawn(move || {
             for stream in listener.incoming() {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
                 let Ok(stream) = stream else { continue };
-                let (open, events) = (shared.clone(), events.clone());
-                thread::spawn(move || serve(stream, &open, &events));
+                let serve = serve.clone();
+                thread::spawn(move || serve(stream));
             }
         });
-        Ok(Self {
-            address,
-            open,
-            stopping,
-        })
+        Ok(Self { address, stopping })
+    }
+
+    pub(super) fn address(&self) -> SocketAddr {
+        self.address
+    }
+}
+
+impl Drop for Loopback {
+    fn drop(&mut self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        // Wakes the accept loop so it sees the flag.
+        let _ = TcpStream::connect(self.address);
+    }
+}
+
+impl Endpoint {
+    pub(super) fn start(events: Sender<Event>) -> Result<Self, String> {
+        let open = Arc::new(Mutex::new(Open::default()));
+        let shared = open.clone();
+        let listener = Loopback::start("the review's MCP endpoint", move |stream| {
+            serve(stream, &shared, &events);
+        })?;
+        Ok(Self { listener, open })
     }
 
     pub(super) fn url(&self) -> String {
-        format!("http://{}/mcp", self.address)
+        format!("http://{}/mcp", self.listener.address())
     }
 
     /// Opens a question: its session number, token, and tools.
@@ -89,22 +116,14 @@ impl Endpoint {
     }
 }
 
-impl Drop for Endpoint {
-    fn drop(&mut self) {
-        self.stopping.store(true, Ordering::SeqCst);
-        // Wakes the accept loop so it sees the flag.
-        let _ = TcpStream::connect(self.address);
-    }
-}
-
 fn mcp_tool(spec: &ToolSpec) -> Value {
     json!({"name": spec.name, "description": spec.description, "inputSchema": spec.parameters})
 }
 
-struct Request {
-    method: String,
+pub(super) struct Request {
+    pub(super) method: String,
     authorization: Option<String>,
-    body: Vec<u8>,
+    pub(super) body: Vec<u8>,
 }
 
 fn serve(stream: TcpStream, open: &Mutex<Open>, events: &Sender<Event>) {
@@ -132,7 +151,7 @@ fn serve(stream: TcpStream, open: &Mutex<Open>, events: &Sender<Event>) {
     let _ = writer.write_all(&body);
 }
 
-fn read_request(stream: TcpStream) -> Result<Request, u16> {
+pub(super) fn read_request(stream: TcpStream) -> Result<Request, u16> {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     let mut head_bytes = 0;
