@@ -199,9 +199,11 @@ case protocol was removed. It runs only as `review run
    the retrieval tools render it under budget, each row citing an evidence
    ID only a shown row issues. `questions/` builds the questions from
    checked-in templates and triggers and checks each answer. `driver/` asks
-   them one conversation each over the route, held to their checks, and
-   writes the review record (`contracts/engineering-review-v1.schema.json`);
-   a stopped review resumes from it. `qualification/` checks recorded
+   them one session each, held to their checks, and writes the review
+   record (`contracts/engineering-review-v1.schema.json`); a stopped review
+   resumes from it. A question's session (`driver/session.rs`) answers its
+   tool calls whichever route carries them; the direct route
+   (`driver/direct.rs`) carries them in provider requests. `qualification/` checks recorded
    reviews offline (`review qualify`) and writes the usefulness sheet
    (`review rubric`).
 5. **Patch checks** (`auditor-scan`). `review check-patch` applies a

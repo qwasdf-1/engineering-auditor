@@ -465,11 +465,11 @@
     },
     {
       "detector": "churn_complexity_hotspot",
-      "id": "EA-cd473a0466597fa3",
+      "id": "EA-4851dc66eab90b6b",
       "identity": {},
-      "message": "crates/auditor-review/src/reviewer/driver/mod.rs is complex and growing (CCX=72, growth=+94 LOC).",
-      "path": "crates/auditor-review/src/reviewer/driver/mod.rs",
-      "reason": "Reviewed 2026-11-09: the file is new in the window (b2ddc9f); most of the growth is resuming a stopped review (b97e3bf, 140 net lines: the resume checks, the checkpoint, and the kept records), net of the prompt-cache split (dfca677, 120 lines out). History-dependent hotspot that surfaced only once committed; accepted under the operator-approved precedent until it leaves the 14-day window.",
+      "message": "crates/auditor-review/src/provider/transport.rs is complex and growing (CCX=33, growth=+161 LOC).",
+      "path": "crates/auditor-review/src/provider/transport.rs",
+      "reason": "Reviewed 2026-11-27: unchanged by the pass that flagged it. Splitting driver/mod.rs into the question session, the direct route and the patch checks took that file out of the hotspot set, which lowered the growth cutoff (the quartile cascade in docs/known-gaps.md). Its growth is bounding a provider call's silence (89bd765, 191 net lines), Retry-After and request spacing (99d1891, 24), net of reading the response on the transport worker (0e5c1d4, 54 out). History-dependent hotspot; the operator approved baselining it (2026-11-27) until it leaves the 14-day window. It replaces the driver/mod.rs entry, which the split resolved.",
       "title": "Growth-weighted file complexity hotspot"
     },
     {
