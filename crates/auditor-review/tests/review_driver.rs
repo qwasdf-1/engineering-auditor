@@ -1033,13 +1033,15 @@ fn no_request_leaves_without_hosted_consent() {
             brief: None,
             templates: &templates,
             prompts: &prompts,
-            routes: &routes,
+            route: auditor_review::ReviewRoute::Direct {
+                routes: &routes,
+                transport: &provider,
+                transcript: &transcript,
+            },
             consent: HostedConsent {
                 allow_hosted: false,
                 allow_anonymous: false,
             },
-            transport: &provider,
-            transcript: &transcript,
             checker: None,
             max_patch_checks: DEFAULT_PATCH_CHECKS,
             resume: None,

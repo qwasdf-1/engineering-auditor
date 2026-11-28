@@ -40,7 +40,7 @@ how to verify it. "Unknown" is a valid answer.
 | Command | What it does |
 |---|---|
 | `review history` | Writes a history digest of `HEAD`'s first-parent line over `--window-days`: per-file commits, growth, and co-change partners. |
-| `review run --experimental-reviewer` | Runs the review. Needs `--report` (report v5 with a complete repository map), `--routes`, `--repo-root` with the scanned source, and consent; takes `--history`, `--brief`, `--check-patches` with `--max-patch-checks` (default 8), `--transcript`, `--output`, and `--resume`. |
+| `review run --experimental-reviewer` | Runs the review. Needs `--report` (report v5 with a complete repository map), `--routes` or `--agent-route` ([agent route](./layer6-providers.md#agent-route)), `--repo-root` with the scanned source, and consent; takes `--history`, `--brief`, `--check-patches` with `--max-patch-checks` (default 8), `--transcript`, `--output`, and `--resume`. |
 | `review check-patch` | Judges one patch against a report (see [Patch Checks](#patch-checks)). |
 | `review qualify`, `review rubric` | Check recorded reviews offline and write the usefulness sheet ([Layer 6 evaluation](./layer6-evaluation.md)). |
 | `review provider discover`, `review transcript` | List a route's models and render a transcript ([providers](./layer6-providers.md)). |

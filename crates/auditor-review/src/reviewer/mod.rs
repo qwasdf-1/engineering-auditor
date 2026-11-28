@@ -20,9 +20,11 @@ mod view;
 
 pub(crate) use driver::REVIEWER_TURN;
 pub use driver::{
-    canonical_digest, run_engineering_review, CheckRequester, EngineeringReview, PatchCheckRecord,
-    ProjectionSummary, QuestionRecord, QuestionStatus, RecommendationChecker, ReviewCall,
-    ReviewSetup, Spend, DEFAULT_PATCH_CHECKS, ENGINEERING_REVIEW_SCHEMA_VERSION,
+    canonical_digest, run_engineering_review, AgentBudget, AgentEvents, AgentLaunch, AgentRoute,
+    AgentRuntime, AgentRuntimeKind, AgentSession, CheckRequester, ClaudeCodeRuntime,
+    EngineeringReview, PatchCheckRecord, ProjectionSummary, QuestionRecord, QuestionStatus,
+    RecommendationChecker, ReviewCall, ReviewRoute, ReviewSetup, Spend, AGENT_ROUTE_SCHEMA_VERSION,
+    DEFAULT_PATCH_CHECKS, ENGINEERING_REVIEW_SCHEMA_VERSION,
 };
 pub use orientation::{OrientationPack, MINIMUM_ORIENTATION_BYTES, TARGET_ORIENTATION_BYTES};
 pub use qualification::{

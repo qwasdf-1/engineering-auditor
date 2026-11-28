@@ -6,7 +6,7 @@ mod native_tool;
 mod native_tool_adapter;
 mod repair;
 pub(crate) mod retry;
-mod schema_validation;
+pub(crate) mod schema_validation;
 mod transcript;
 mod transcript_markdown;
 mod transport;

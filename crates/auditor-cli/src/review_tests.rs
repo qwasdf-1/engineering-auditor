@@ -254,13 +254,15 @@ fn review_qualify_fails_an_unanswered_run_offline_and_rubric_lists_no_items() {
             templates: &auditor_review::QuestionTemplateBundle::checked_in().unwrap(),
             prompts: &auditor_review::ReviewPromptBundleV2::parse(crate::review_run::PROMPT_BUNDLE)
                 .unwrap(),
-            routes: &routes,
+            route: auditor_review::ReviewRoute::Direct {
+                routes: &routes,
+                transport: &Refusing,
+                transcript: &auditor_review::TranscriptRecorder::null(),
+            },
             consent: auditor_review::HostedConsent {
                 allow_hosted: true,
                 allow_anonymous: false,
             },
-            transport: &Refusing,
-            transcript: &auditor_review::TranscriptRecorder::null(),
             checker: None,
             max_patch_checks: 0,
             resume: None,

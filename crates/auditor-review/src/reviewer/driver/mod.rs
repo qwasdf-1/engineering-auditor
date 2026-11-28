@@ -1,4 +1,4 @@
-//! The review driver: asks each question in turn over the provider route,
+//! The review driver: asks each question in turn over the review's route,
 //! answers the reviewer's retrieval calls, holds each answer to its
 //! question, checks proposed patches, and records the whole review.
 //!
@@ -16,6 +16,7 @@
 //! before the stop are kept, with the calls, spend, retrieval, aliases,
 //! and patch checks, and the rest are asked again.
 
+mod agent;
 mod aliases;
 mod answer;
 mod calls;
@@ -26,6 +27,7 @@ mod import_facts;
 mod progress;
 mod record;
 mod revision;
+mod route;
 mod session;
 
 use std::collections::BTreeSet;
@@ -40,19 +42,24 @@ use super::retrieval::{RetrievalBudget, RetrievalHost};
 use super::view::RepositoryView;
 use crate::{
     HostedConsent, Question, QuestionAnswer, QuestionTemplateBundle, ReviewBrief,
-    ReviewPromptBundleV2, ReviewRoutesV2, TranscriptRecorder, Transport,
+    ReviewPromptBundleV2,
 };
 
+pub use agent::{
+    AgentBudget, AgentEvents, AgentLaunch, AgentRoute, AgentRuntime, AgentRuntimeKind,
+    AgentSession, ClaudeCodeRuntime, AGENT_ROUTE_SCHEMA_VERSION,
+};
 use aliases::Aliases;
 use answer::wire_name as name;
 pub(super) use answer::{earlier_answers, wire_name};
-use calls::Caller;
 pub(crate) use calls::REVIEWER_TURN;
 use checks::PatchChecks;
 pub use record::{
     canonical_digest, CheckRequester, EngineeringReview, PatchCheckRecord, ProjectionSummary,
     QuestionRecord, QuestionStatus, ReviewCall, Spend, ENGINEERING_REVIEW_SCHEMA_VERSION,
 };
+pub use route::ReviewRoute;
+use route::Route;
 use session::QuestionSession;
 
 /// Patches one review may check by default; each check is a scan.
@@ -72,10 +79,8 @@ pub struct ReviewSetup<'a> {
     pub brief: Option<&'a ReviewBrief>,
     pub templates: &'a QuestionTemplateBundle,
     pub prompts: &'a ReviewPromptBundleV2,
-    pub routes: &'a ReviewRoutesV2,
+    pub route: ReviewRoute<'a>,
     pub consent: HostedConsent,
-    pub transport: &'a dyn Transport,
-    pub transcript: &'a TranscriptRecorder,
     /// Offers `check_patch` and checks accepted patches when present.
     pub checker: Option<&'a dyn RecommendationChecker>,
     pub max_patch_checks: usize,
@@ -96,7 +101,7 @@ impl Header {
             source_digest: view.source_digest.clone(),
             template_bundle_digest: setup.templates.digest().as_str().to_string(),
             prompt_bundle_id: setup.prompts.bundle_id.clone(),
-            routes_digest: canonical_digest(setup.routes),
+            routes_digest: setup.route.digest(),
             brief_digest: setup.brief.map(canonical_digest),
             orientation: ProjectionSummary {
                 markdown_digest: pack.audit.markdown_digest.clone(),
@@ -128,7 +133,7 @@ pub fn run_engineering_review(
     view: &RepositoryView<'_>,
     setup: ReviewSetup<'_>,
 ) -> Result<EngineeringReview, String> {
-    let mut caller = Caller::new(&setup)?;
+    let mut caller = Route::new(&setup)?;
     let pack = view.orientation_pack(setup.brief)?;
     let questions = view.questions(setup.templates)?;
     let mut host = RetrievalHost::new(
@@ -148,7 +153,7 @@ pub fn run_engineering_review(
         None => (header, 0),
     };
     for (asked, question) in questions.iter().enumerate().skip(kept) {
-        caller.progress.question_started(
+        caller.progress().question_started(
             (asked + 1, questions.len()),
             question.kind,
             review.stopped.is_some(),
@@ -226,11 +231,11 @@ impl Review<'_> {
     fn record(
         &self,
         header: &Header,
-        caller: &Caller<'_>,
+        caller: &Route<'_>,
         host: &RetrievalHost<'_, '_>,
         stopped: Option<String>,
     ) -> EngineeringReview {
-        let mut spend = caller.spend;
+        let mut spend = caller.spend();
         spend.patch_checks = self.checks.spent();
         EngineeringReview {
             schema_version: ENGINEERING_REVIEW_SCHEMA_VERSION,
@@ -244,7 +249,7 @@ impl Review<'_> {
             questions: self.records.clone(),
             patch_checks: self.checks.records().to_vec(),
             retrieval: host.log().to_vec(),
-            calls: caller.calls.clone(),
+            calls: caller.calls().to_vec(),
             spend,
             stopped,
             resumed: header.resumed,
@@ -260,7 +265,7 @@ impl Review<'_> {
         prior: &EngineeringReview,
         header: &Header,
         questions: &[Question],
-        caller: &mut Caller<'_>,
+        caller: &mut Route<'_>,
         host: &mut RetrievalHost<'_, '_>,
     ) -> Result<usize, String> {
         let Some(stopped) = &prior.stopped else {
@@ -330,7 +335,7 @@ impl Review<'_> {
     fn ask(
         &mut self,
         question: &Question,
-        caller: &mut Caller<'_>,
+        caller: &mut Route<'_>,
         host: &mut RetrievalHost<'_, '_>,
     ) {
         let stopped = self.stopped.clone();
@@ -339,7 +344,7 @@ impl Review<'_> {
         let ending = match (&stopped, session.unbuilt()) {
             (Some(reason), _) => Ending::Unanswered(reason.clone()),
             (None, Some(reason)) => Ending::Unanswered(reason),
-            (None, None) => direct::converse(&mut session, caller),
+            (None, None) => caller.converse(&mut session),
         };
         let mut record = session.close().record();
         match ending {
@@ -353,7 +358,7 @@ impl Review<'_> {
             Ending::Unanswered(reason) => record.reason = Some(reason),
         }
         if stopped.is_none() {
-            caller.progress.question_ended(&record);
+            caller.progress().question_ended(&record);
         }
         self.records.push(record);
     }

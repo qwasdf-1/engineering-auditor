@@ -530,13 +530,15 @@ fn traced_run(
             brief: Some(&brief),
             templates: &templates,
             prompts: &prompts,
-            routes,
+            route: auditor_review::ReviewRoute::Direct {
+                routes,
+                transport: &provider,
+                transcript: &transcript,
+            },
             consent: HostedConsent {
                 allow_hosted: true,
                 allow_anonymous: false,
             },
-            transport: &provider,
-            transcript: &transcript,
             checker,
             max_patch_checks: DEFAULT_PATCH_CHECKS,
             resume,

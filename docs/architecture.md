@@ -203,7 +203,9 @@ case protocol was removed. It runs only as `review run
    record (`contracts/engineering-review-v1.schema.json`); a stopped review
    resumes from it. A question's session (`driver/session.rs`) answers its
    tool calls whichever route carries them; the direct route
-   (`driver/direct.rs`) carries them in provider requests. `qualification/` checks recorded
+   (`driver/direct.rs`) carries them in provider requests, and the agent
+   route (`driver/agent/`) in an agent runtime's session, which calls EA's
+   tools over a loopback MCP endpoint. `qualification/` checks recorded
    reviews offline (`review qualify`) and writes the usefulness sheet
    (`review rubric`).
 5. **Patch checks** (`auditor-scan`). `review check-patch` applies a

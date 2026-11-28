@@ -118,6 +118,7 @@ stable CLI.
 | `review-prompt-bundle-v2.schema.json` | experimental |
 | `review-qualification-corpus-v1.schema.json` | experimental |
 | `review-qualification-v1.schema.json` | experimental |
+| `agent-route-v1.schema.json` | experimental |
 | `review-routes-v2.schema.json` | experimental |
 | `review-usefulness-v1.schema.json` | experimental |
 | `donor-manifest.schema.json` | internal |

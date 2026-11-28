@@ -16,7 +16,6 @@ use crate::{
 
 use super::progress::{Progress, SLOW_REQUEST_SECONDS};
 use super::record::{EngineeringReview, ReviewCall, Spend};
-use super::ReviewSetup;
 
 /// The output-schema name the adapters answer with the turn's tool calls.
 pub(crate) const REVIEWER_TURN: &str = "reviewer_turn";
@@ -76,8 +75,13 @@ pub(super) enum TurnOutcome {
 }
 
 impl<'a> Caller<'a> {
-    pub(super) fn new(setup: &ReviewSetup<'a>) -> Result<Self, String> {
-        let (routes, consent) = (setup.routes, setup.consent);
+    pub(super) fn new(
+        routes: &'a ReviewRoutesV2,
+        consent: HostedConsent,
+        transport: &'a dyn Transport,
+        transcript: &'a TranscriptRecorder,
+        progress: Option<&'a dyn Fn(&str)>,
+    ) -> Result<Self, String> {
         routes.validate()?;
         if !consent.allow_hosted {
             return Err("a review sends repository evidence to the route's providers; it needs explicit hosted-review consent".to_string());
@@ -96,14 +100,14 @@ impl<'a> Caller<'a> {
         Ok(Self {
             routes,
             consent,
-            transport: setup.transport,
-            transcript: setup.transcript,
+            transport,
+            transcript,
             target: 0,
             spend: Spend::default(),
             calls: Vec::new(),
             counted: Counted::default(),
             last_sent: BTreeMap::new(),
-            progress: Progress::new(setup.progress),
+            progress: Progress::new(progress),
         })
     }
 

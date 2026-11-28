@@ -116,6 +116,48 @@ answer. Invalid tool arguments get a rejection result naming the error.
 When transcript capture is enabled, request and response bodies are kept
 complete after credential-header redaction.
 
+## Agent Route
+
+`review run --agent-route route.json` asks each question in one session on
+an agent runtime instead of in provider requests
+(`contracts/agent-route-v1.schema.json`). The runtime reaches its model on
+its own login, so no key is configured in EA. Claude Code (`claude_code`)
+is the only runtime; `--claude-executable` names its binary (default
+`claude` on `PATH`), and a Claude subscription login works.
+
+EA serves the question's tools on a loopback MCP endpoint over HTTP, and
+each session's calls must carry its own random bearer token. Each call is
+validated and answered as on the direct route. Each session runs
+`claude -p --restricted --tools "" --strict-mcp-config` with EA's
+instructions as its system prompt. It starts in an empty directory, its
+environment holds only `HOME`, `PATH`, `USER`, and `LANG`, and it keeps no
+session. So the runtime loads no user or project instructions, settings,
+skills, hooks, or memory, and offers only EA's tools. It still adds its own
+short preamble and an environment note to the system prompt.
+
+A session's files go in `<output>.sessions/`, or in a temporary directory
+when there is no `--output`. They are its MCP config (mode 0600, deleted
+when the session ends), the system prompt, and the stream-json log. Patch
+checks leave this directory out.
+
+EA cannot see the runtime's model requests, so a question is bounded by
+`question_budget.max_tool_calls` and `max_seconds`. The last two calls take
+only an answer, and a question past either limit is unanswered. These stop
+the review:
+
+- the runtime is silent for `max_silence_seconds`;
+- it fails or exits without a result;
+- EA's server does not connect;
+- the runtime offers a tool that is not EA's, or a call to one returns
+  without an error.
+
+A call to a tool the runtime does not offer is refused by the runtime and
+is not counted. The record has one call per session, with the runtime's
+reported usage, target `claude_code` and the route's model, and a finish
+reason (`answered`, `ended`, `spent`, `timed_out`, `silent`,
+`foreign_tool`, or `failed`). Hosted-review consent is required as for any
+hosted route.
+
 ## Retention And Failure Boundary
 
 The review record keeps each call's question, request ID, target, retry

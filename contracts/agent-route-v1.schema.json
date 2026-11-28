@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://engineering-auditor.local/contracts/agent-route-v1.schema.json",
+  "title": "Engineering Auditor Agent Route V1",
+  "description": "A review route through an agent runtime: one session per question, on the runtime's own login, with EA's tools served over a local MCP endpoint as the only tools.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "runtime", "model", "question_budget", "max_silence_seconds"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "runtime": { "type": "string", "enum": ["claude_code"] },
+    "model": { "type": "string", "minLength": 1, "description": "The model, as the runtime names it." },
+    "question_budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_tool_calls", "max_seconds"],
+      "properties": {
+        "max_tool_calls": { "type": "integer", "minimum": 3, "description": "Tool calls one question's session may make; the last two take only an answer." },
+        "max_seconds": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "max_silence_seconds": { "type": "integer", "minimum": 1, "description": "The longest the runtime may go without an event or a tool call before the review stops." }
+  }
+}

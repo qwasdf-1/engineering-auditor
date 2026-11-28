@@ -17,10 +17,11 @@ use auditor_detectors::{
 };
 use auditor_report::parse_repository_map_reference;
 use auditor_review::{
-    load_and_validate_repository_map, load_history_digest, run_engineering_review,
-    EngineeringReview, HostedConsent, HttpTransport, QuestionTemplateBundle, RecommendationChecker,
-    RepositoryView, ReviewBrief, ReviewPromptBundleV2, ReviewRoutesV2, ReviewSetup,
-    TranscriptRecorder, DEFAULT_PATCH_CHECKS,
+    load_and_validate_repository_map, load_history_digest, run_engineering_review, AgentRoute,
+    AgentRuntimeKind, ClaudeCodeRuntime, EngineeringReview, HostedConsent, HttpTransport,
+    QuestionTemplateBundle, RecommendationChecker, RepositoryView, ReviewBrief,
+    ReviewPromptBundleV2, ReviewRoute, ReviewRoutesV2, ReviewSetup, TranscriptRecorder,
+    DEFAULT_PATCH_CHECKS,
 };
 use auditor_scan::{PatchChecker, TestCommand};
 use serde_json::Value;
@@ -36,6 +37,8 @@ struct Options {
     report: Option<PathBuf>,
     repo_root: Option<PathBuf>,
     routes: Option<PathBuf>,
+    agent_route: Option<PathBuf>,
+    claude_executable: Option<PathBuf>,
     brief: Option<PathBuf>,
     history: Option<PathBuf>,
     check_patches: bool,
@@ -59,6 +62,8 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             "--report" => options.report = Some(path()?),
             "--repo-root" => options.repo_root = Some(path()?),
             "--routes" => options.routes = Some(path()?),
+            "--agent-route" => options.agent_route = Some(path()?),
+            "--claude-executable" => options.claude_executable = Some(path()?),
             "--brief" => options.brief = Some(path()?),
             "--history" => options.history = Some(path()?),
             "--transcript" => options.transcript = Some(path()?),
@@ -85,12 +90,11 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
 }
 
 fn review(options: Options) -> Result<String, String> {
-    let report_path = options.report.ok_or("review run requires --report")?;
-    let routes = parse_file(
-        &options.routes.ok_or("review run requires --routes")?,
-        "provider routes",
-        ReviewRoutesV2::parse,
-    )?;
+    let report_path = options
+        .report
+        .clone()
+        .ok_or("review run requires --report")?;
+    let routes = Routes::load(&options)?;
     let repo_root = options.repo_root.unwrap_or_else(|| PathBuf::from("."));
     let brief = options
         .brief
@@ -121,6 +125,7 @@ fn review(options: Options) -> Result<String, String> {
             .and_then(|path| Some(report_path.parent()?.join(path))),
         options.output.clone(),
         options.transcript.clone(),
+        routes.sessions().cloned(),
     ];
     let checker = if options.check_patches {
         let tests = brief
@@ -214,10 +219,8 @@ fn review(options: Options) -> Result<String, String> {
             brief: brief.as_ref(),
             templates: &templates,
             prompts: &prompts,
-            routes: &routes,
+            route: routes.route(&transport, &transcript),
             consent: options.consent,
-            transport: &transport,
-            transcript: &transcript,
             checker: checker
                 .as_ref()
                 .map(|checker| checker as &dyn RecommendationChecker),
@@ -237,6 +240,67 @@ fn review(options: Options) -> Result<String, String> {
             Err(format!("the review answered no question: {reason}"))
         }
         _ => Ok(published),
+    }
+}
+
+/// The review's route, as the operator gave it.
+enum Routes {
+    Direct(ReviewRoutesV2),
+    /// The route, and the runtime that runs its sessions.
+    Agent(AgentRoute, ClaudeCodeRuntime),
+}
+
+impl Routes {
+    fn load(options: &Options) -> Result<Self, String> {
+        Ok(match (&options.routes, &options.agent_route) {
+            (Some(path), None) => {
+                Self::Direct(parse_file(path, "provider routes", ReviewRoutesV2::parse)?)
+            }
+            (None, Some(path)) => {
+                let route = parse_file(path, "agent route", AgentRoute::parse)?;
+                // Each session's files go beside the record, or in a
+                // temporary directory without one.
+                let work_dir = options.output.as_ref().map_or_else(
+                    || std::env::temp_dir().join(format!("auditor-agent-{}", std::process::id())),
+                    |output| PathBuf::from(format!("{}.sessions", output.display())),
+                );
+                let executable = options
+                    .claude_executable
+                    .clone()
+                    .unwrap_or_else(|| PathBuf::from("claude"));
+                let runtime = match route.runtime {
+                    AgentRuntimeKind::ClaudeCode => ClaudeCodeRuntime {
+                        executable,
+                        work_dir,
+                    },
+                };
+                Self::Agent(route, runtime)
+            }
+            _ => return Err("review run requires --routes or --agent-route, not both".to_string()),
+        })
+    }
+
+    /// The agent sessions' directory, which patch checks leave out.
+    fn sessions(&self) -> Option<&PathBuf> {
+        match self {
+            Self::Direct(_) => None,
+            Self::Agent(_, runtime) => Some(&runtime.work_dir),
+        }
+    }
+
+    fn route<'a>(
+        &'a self,
+        transport: &'a HttpTransport,
+        transcript: &'a TranscriptRecorder,
+    ) -> ReviewRoute<'a> {
+        match self {
+            Self::Direct(routes) => ReviewRoute::Direct {
+                routes,
+                transport,
+                transcript,
+            },
+            Self::Agent(route, runtime) => ReviewRoute::Agent { route, runtime },
+        }
     }
 }
 
