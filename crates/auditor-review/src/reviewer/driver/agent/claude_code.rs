@@ -404,6 +404,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"usage":{"input_toke
             token: "t0ken",
             server: "ea",
             tools: &["read_source", "answer_question"],
+            read_source: None,
         };
         let (events, receiver) = events();
         let mut session = runtime.start(&launch, events).unwrap();

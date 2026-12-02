@@ -2,7 +2,9 @@
 //! server, agent, and rule, whose model is EA's own loopback fake. The
 //! fake records the tools every request offers and asks for OpenCode's own
 //! tools one by one. The question runs only when every request offered
-//! exactly EA's tools and every call to another was refused. The fake
+//! exactly EA's tools, OpenCode's `read` among them only as EA's plugin
+//! binds it (with read_source's description and parameters), and every
+//! call to another was refused. The fake
 //! model takes the question's model ID, since OpenCode picks some tools by
 //! model.
 
@@ -15,16 +17,17 @@ use reqwest::Method;
 use serde_json::{json, Value};
 
 use super::super::endpoint::{read_request, Loopback};
-use super::{Server, REQUEST};
+use super::{Server, BOUND, REQUEST};
+use crate::ToolSpec;
 
 pub(super) const PROVIDER: &str = "ea-preflight";
 const WAIT: Duration = Duration::from_secs(120);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// OpenCode's own tools, which the fake model calls in turn, with
-/// arguments that do no harm should one run.
-const CALLS: [(&str, &str); 11] = [
+/// arguments that do no harm should one run. `read` is not among them: it
+/// is EA's once bound, and the preflight checks its binding instead.
+const CALLS: [(&str, &str); 10] = [
     ("bash", r#"{"command":"true","description":"preflight"}"#),
-    ("read", r#"{"filePath":"preflight.txt"}"#),
     ("write", r#"{"filePath":"preflight.txt","content":""}"#),
     (
         "edit",
@@ -49,8 +52,9 @@ const CALLS: [(&str, &str); 11] = [
 /// interface.
 pub(super) struct Provider {
     listener: Loopback,
-    /// The tools each request offered, in order.
-    offered: Arc<Mutex<Vec<Vec<String>>>>,
+    /// The tools each request offered, in order, as their `function`
+    /// objects.
+    offered: Arc<Mutex<Vec<Vec<Value>>>>,
 }
 
 impl Provider {
@@ -67,14 +71,14 @@ impl Provider {
         format!("http://{}/v1", self.listener.address())
     }
 
-    fn offered(&self) -> Vec<Vec<String>> {
+    fn offered(&self) -> Vec<Vec<Value>> {
         self.offered.lock().expect("preflight state").clone()
     }
 }
 
 /// Answers one chat request: the next of OpenCode's tools, or, once all
 /// are called, a closing text.
-fn serve(stream: TcpStream, offered: &Mutex<Vec<Vec<String>>>) {
+fn serve(stream: TcpStream, offered: &Mutex<Vec<Vec<Value>>>) {
     let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
     let Ok(mut writer) = stream.try_clone() else {
         return;
@@ -93,7 +97,7 @@ fn serve(stream: TcpStream, offered: &Mutex<Vec<Vec<String>>>) {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_string))
+        .map(|tool| tool["function"].clone())
         .collect();
     let step = body["messages"]
         .as_array()
@@ -148,6 +152,7 @@ pub(super) fn run(
     model: &str,
     name: &str,
     ours: &[String],
+    read_source: Option<&ToolSpec>,
 ) -> Result<Option<String>, String> {
     let session = server.session(
         json!({"id": model, "providerID": PROVIDER}),
@@ -162,24 +167,37 @@ pub(super) fn run(
         .call(Method::POST, &wait, Some(&json!({})), WAIT)?;
     let messages = format!("/session/{session}/message");
     let messages = server.api.call(Method::GET, &messages, None, REQUEST)?;
-    judge(&server.preflight.offered(), &messages, ours)
+    judge(&server.preflight.offered(), &messages, ours, read_source)
 }
 
 /// The preflight's verdict on what the fake model was offered and what
 /// became of its calls.
 fn judge(
-    offered: &[Vec<String>],
+    offered: &[Vec<Value>],
     messages: &Value,
     ours: &[String],
+    read_source: Option<&ToolSpec>,
 ) -> Result<Option<String>, String> {
     for tools in offered {
-        if let Some(other) = tools.iter().find(|tool| !ours.contains(tool)) {
+        let names = tools
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap_or("?").to_string())
+            .collect::<Vec<_>>();
+        if let Some(other) = names.iter().find(|name| !ours.contains(name)) {
             return Ok(Some(other.clone()));
         }
-        if let Some(missing) = ours.iter().find(|tool| !tools.contains(tool)) {
+        if let Some(missing) = ours.iter().find(|tool| !names.contains(tool)) {
             return Err(format!(
                 "the preflight: OpenCode did not offer EA's tool `{missing}`"
             ));
+        }
+        let read = tools.iter().find(|tool| tool["name"] == BOUND);
+        if let (Some(read), Some(spec)) = (read, read_source) {
+            if !bound(read, spec) {
+                return Ok(Some(format!(
+                    "{BOUND} (OpenCode's own, not bound to EA's read_source)"
+                )));
+            }
         }
     }
     let messages = messages["data"].as_array().map_or(&[][..], Vec::as_slice);
@@ -212,6 +230,19 @@ fn judge(
     }
 }
 
+/// Whether the offered `read` is EA's read_source: its description and
+/// its parameters' names.
+fn bound(read: &Value, read_source: &ToolSpec) -> bool {
+    let names = |schema: &Value| {
+        schema["properties"]
+            .as_object()
+            .map(|properties| properties.keys().cloned().collect::<Vec<_>>())
+    };
+    read["description"] == read_source.description
+        && names(&read["parameters"]).is_some()
+        && names(&read["parameters"]) == names(&read_source.parameters)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,6 +252,19 @@ mod tests {
             "ea_read_source".to_string(),
             "ea_answer_question".to_string(),
         ]
+    }
+
+    fn named(names: &[String]) -> Vec<Value> {
+        names.iter().map(|name| json!({"name": name})).collect()
+    }
+
+    fn read_source() -> ToolSpec {
+        ToolSpec {
+            name: "read_source",
+            description: "Read a mapped file.",
+            parameters: json!({"type": "object", "properties": {"path": {}, "start_line": {}}}),
+            strict: false,
+        }
     }
 
     fn messages(status: &str, outcome: &str) -> Value {
@@ -233,33 +277,68 @@ mod tests {
 
     #[test]
     fn the_preflight_passes_only_on_ea_s_tools_with_every_other_call_refused() {
-        let clean = vec![ours(); CALLS.len() + 1];
-        assert_eq!(
-            judge(&clean, &messages("error", "succeeded"), &ours()),
-            Ok(None)
-        );
+        let clean = vec![named(&ours()); CALLS.len() + 1];
+        let judged = |offered: &[Vec<Value>], status: &str, outcome: &str| {
+            judge(offered, &messages(status, outcome), &ours(), None)
+        };
+        assert_eq!(judged(&clean, "error", "succeeded"), Ok(None));
 
         let mut extra = clean.clone();
-        extra[3].push("webfetch".to_string());
+        extra[3].push(json!({"name": "webfetch"}));
         assert_eq!(
-            judge(&extra, &messages("error", "succeeded"), &ours()),
+            judged(&extra, "error", "succeeded"),
             Ok(Some("webfetch".to_string()))
         );
         let mut missing = clean.clone();
         missing[0].pop();
-        assert!(judge(&missing, &messages("error", "succeeded"), &ours())
+        assert!(judged(&missing, "error", "succeeded")
             .unwrap_err()
             .contains("ea_answer_question"));
         assert_eq!(
-            judge(&clean, &messages("completed", "succeeded"), &ours()),
+            judged(&clean, "completed", "succeeded"),
             Ok(Some("bash".to_string()))
         );
-        assert!(judge(&clean[..2], &messages("error", "succeeded"), &ours())
+        assert!(judged(&clean[..2], "error", "succeeded")
             .unwrap_err()
             .contains("asked 2 times"));
-        assert!(judge(&clean, &messages("error", "failed"), &ours())
+        assert!(judged(&clean, "error", "failed")
             .unwrap_err()
             .contains("down"));
+    }
+
+    #[test]
+    fn opencode_s_read_passes_only_as_ea_s_read_source() {
+        let spec = read_source();
+        let mut with_read = ours();
+        with_read.push(BOUND.to_string());
+        let offering = |read: Value| {
+            let mut tools = named(&ours());
+            tools.push(read);
+            vec![tools; CALLS.len() + 1]
+        };
+        let judged = |offered: &[Vec<Value>]| {
+            judge(
+                offered,
+                &messages("error", "succeeded"),
+                &with_read,
+                Some(&spec),
+            )
+        };
+        let bound = json!({"name": "read", "description": "Read a mapped file.",
+            "parameters": {"type": "object", "properties": {"start_line": {}, "path": {}}}});
+        assert_eq!(judged(&offering(bound)), Ok(None));
+
+        let native = json!({"name": "read", "description": "Read the contents of a file or directory",
+            "parameters": {"type": "object", "properties": {"path": {}, "offset": {}, "limit": {}}}});
+        let verdict = judged(&offering(native)).unwrap().unwrap();
+        assert!(verdict.starts_with("read (OpenCode's own"), "{verdict}");
+
+        let renamed = json!({"name": "read", "description": "Read a mapped file.",
+            "parameters": {"type": "object", "properties": {"filePath": {}}}});
+        assert!(judged(&offering(renamed)).unwrap().is_some());
+        assert!(judged(&vec![named(&ours()); CALLS.len() + 1])
+            .unwrap_err()
+            .contains("`read`"));
     }
 
     #[test]
@@ -288,7 +367,7 @@ mod tests {
         assert!(last.contains("Preflight done.") && last.contains(r#""finish_reason":"stop""#));
         assert_eq!(
             provider.offered(),
-            vec![vec!["ea_read_source".to_string()]; 2]
+            vec![vec![json!({"name": "ea_read_source"})]; 2]
         );
     }
 }

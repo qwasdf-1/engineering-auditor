@@ -149,10 +149,20 @@ prompt.
     Code files are switched off.
   - **Session rule.** The session itself carries a rule that denies every
     action but EA's tools.
+  - **`read`, bound to EA.** OpenCode's free models (Zen) serve a session
+    only when it offers one of OpenCode's own tools: EA's tools alone were
+    refused, and the same tools with OpenCode's `read` were served
+    (2026-12-02). EA's plugin, written to the session's directory and named
+    in the config, keeps the `read` name but gives it `read_source`'s
+    description and parameters and sends its calls to EA's endpoint with
+    the session's token. OpenCode's file reader never runs. If OpenCode
+    cannot load the plugin, it keeps its own `read`, and the preflight
+    stops the review.
   - **Preflight.** First, a session on the same server runs on EA's own
     loopback fake model, named with the question's model ID. The fake
-    calls OpenCode's built-in tools one by one. The question runs only if
-    EA's server connected, every model request offered exactly EA's tools,
+    calls OpenCode's other built-in tools one by one. The question runs
+    only if EA's server connected, every model request offered exactly
+    EA's tools and `read` with `read_source`'s description and parameters,
     and every other call was refused. A route whose model is
     `ea-preflight/<model>` runs the whole route on that fake, at no cost.
   - **Watching and cleanup.** The question's session is watched on the

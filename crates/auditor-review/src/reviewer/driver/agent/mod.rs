@@ -139,6 +139,9 @@ pub struct AgentLaunch<'l> {
     pub server: &'l str,
     /// EA's tool names; the runtime must offer these and no others.
     pub tools: &'l [&'static str],
+    /// EA's `read_source`, when the question has it; OpenCode offers it
+    /// under OpenCode's own `read` name as well.
+    pub read_source: Option<&'l ToolSpec>,
 }
 
 /// A running session; stopping it ends the runtime's process.
@@ -326,6 +329,7 @@ impl<'a> AgentCaller<'a> {
             token,
             server: endpoint::SERVER_NAME,
             tools: &names,
+            read_source: tools.iter().find(|tool| tool.name == "read_source"),
         };
         let events = AgentEvents {
             session: self.session,

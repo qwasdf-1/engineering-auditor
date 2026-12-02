@@ -4,8 +4,11 @@
 //! directory. Its whole configuration comes from EA: no project config, no
 //! Claude Code compatibility files, a primary agent whose tools and
 //! permissions are EA's MCP server's alone, and the same rule on the
-//! session. A preflight session on a loopback fake model checks that rule
-//! before the question's session starts ([`preflight`]). The question's
+//! session. OpenCode's own `read` is kept but bound to EA's `read_source`
+//! by EA's plugin (`ea_read.ts`), since OpenCode's free tier serves only a
+//! session that offers one of OpenCode's tools. A preflight session on a
+//! loopback fake model checks that rule and that binding before the
+//! question's session starts ([`preflight`]). The question's
 //! session is watched on the server's event stream; a tool that is not
 //! EA's ends the review. Both sessions are deleted when the question ends,
 //! since OpenCode keeps sessions in the operator's own database.
@@ -37,6 +40,12 @@ const DISABLED: [&str; 3] = [
     "OPENCODE_DISABLE_AUTOUPDATE",
 ];
 const AGENT: &str = "ea-reviewer";
+/// OpenCode's tool that EA's plugin binds to `read_source`.
+const BOUND: &str = "read";
+/// EA's plugin, written as a package in each session's directory, since
+/// OpenCode loads no plugin from a lone file.
+const PLUGIN: &str = include_str!("ea_read.ts");
+const PLUGIN_PACKAGE: &str = r#"{"name":"ea-read","version":"0.0.0","private":true,"type":"module","exports":{".":"./index.ts","./server":"./index.ts"}}"#;
 const LISTENING: &str = "server listening on http://127.0.0.1:";
 const STARTUP: Duration = Duration::from_secs(60);
 const CONNECT: Duration = Duration::from_secs(30);
@@ -67,14 +76,23 @@ impl AgentRuntime for OpencodeRuntime {
             })?;
         let files = SessionFiles::make(&self.work_dir, launch.question_id)?;
         let fake = preflight::Provider::start()?;
-        let config = config(launch, &fake.url(), model);
-        let mut server = Server::start(&self.executable, &files, &config, fake)?;
-        let ours = launch
+        let config = config(launch, &fake.url(), model, &files.plugin);
+        let endpoint = [
+            ("EA_MCP_ENDPOINT", launch.endpoint),
+            ("EA_MCP_TOKEN", launch.token),
+        ];
+        let mut server = Server::start(&self.executable, &files, &config, &endpoint, fake)?;
+        let mut ours = launch
             .tools
             .iter()
             .map(|name| format!("{}_{name}", launch.server))
             .collect::<Vec<_>>();
-        if let Some(name) = preflight::run(&mut server, model, launch.server, &ours)? {
+        if launch.read_source.is_some() {
+            ours.push(BOUND.to_string());
+        }
+        if let Some(name) =
+            preflight::run(&mut server, model, launch.server, &ours, launch.read_source)?
+        {
             events.foreign_tool(&name);
             return Ok(Box::new(server));
         }
@@ -102,8 +120,8 @@ impl AgentRuntime for OpencodeRuntime {
 }
 
 /// The server's whole configuration: the preflight's model, EA's MCP
-/// server, and the reviewer agent on EA's tools only.
-fn config(launch: &AgentLaunch<'_>, preflight_url: &str, model: &str) -> Value {
+/// server and plugin, and the reviewer agent on EA's tools only.
+fn config(launch: &AgentLaunch<'_>, preflight_url: &str, model: &str, plugin: &Path) -> Value {
     let ours = format!("{}_*", launch.server);
     json!({
         "$schema": "https://opencode.ai/config.json",
@@ -111,6 +129,7 @@ fn config(launch: &AgentLaunch<'_>, preflight_url: &str, model: &str) -> Value {
         "share": "disabled",
         "snapshot": false,
         "instructions": [],
+        "plugin": [plugin],
         "provider": {preflight::PROVIDER: {
             "npm": "@ai-sdk/openai-compatible",
             "name": "EA preflight",
@@ -127,8 +146,8 @@ fn config(launch: &AgentLaunch<'_>, preflight_url: &str, model: &str) -> Value {
             "description": "Engineering Auditor's reviewer, on EA's tools only",
             "mode": "primary",
             "prompt": launch.system,
-            "tools": {"*": false, &ours: true},
-            "permission": {"*": "deny", &ours: "allow"},
+            "tools": {"*": false, &ours: true, BOUND: true},
+            "permission": {"*": "deny", &ours: "allow", BOUND: "allow"},
         }},
     })
 }
@@ -138,6 +157,7 @@ fn rules(server: &str) -> Value {
     json!([
         {"action": "*", "resource": "*", "effect": "deny"},
         {"action": format!("{server}_*"), "resource": "*", "effect": "allow"},
+        {"action": BOUND, "resource": "*", "effect": "allow"},
     ])
 }
 
@@ -147,6 +167,8 @@ struct SessionFiles {
     directory: PathBuf,
     /// An empty config directory, in place of the operator's.
     config: PathBuf,
+    /// EA's plugin package.
+    plugin: PathBuf,
     stdout: PathBuf,
     stderr: PathBuf,
     events: PathBuf,
@@ -162,17 +184,20 @@ impl SessionFiles {
         let files = Self {
             directory: base.join("cwd"),
             config: base.join("config"),
+            plugin: base.join("plugin"),
             stdout: base.join("serve.log"),
             stderr: base.join("stderr.log"),
             events: base.join("events.jsonl"),
         };
         let made = |error: std::io::Error| format!("the OpenCode session's files: {error}");
-        for directory in [&files.directory, &files.config] {
+        for directory in [&files.directory, &files.config, &files.plugin] {
             if directory.exists() {
                 fs::remove_dir_all(directory).map_err(made)?;
             }
             fs::create_dir_all(directory).map_err(made)?;
         }
+        fs::write(files.plugin.join("index.ts"), PLUGIN).map_err(made)?;
+        fs::write(files.plugin.join("package.json"), PLUGIN_PACKAGE).map_err(made)?;
         Ok(files)
     }
 }
@@ -192,6 +217,7 @@ impl Server {
         executable: &Path,
         files: &SessionFiles,
         config: &Value,
+        environment: &[(&str, &str)],
         preflight: preflight::Provider,
     ) -> Result<Self, String> {
         let password = token()?;
@@ -209,6 +235,7 @@ impl Server {
                 .env("XDG_CONFIG_HOME", &files.config)
                 .env("OPENCODE_CONFIG_CONTENT", config.to_string())
                 .env("OPENCODE_SERVER_PASSWORD", &password)
+                .envs(environment.iter().copied())
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(stderr)

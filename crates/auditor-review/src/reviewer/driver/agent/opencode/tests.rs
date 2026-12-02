@@ -100,12 +100,25 @@ fn the_server_s_config_gives_the_reviewer_ea_s_tools_and_nothing_else() {
         token: "t0ken",
         server: "ea",
         tools: &["read_source"],
+        read_source: None,
     };
-    let config = config(&launch, "http://127.0.0.1:2/v1", "kimi");
+    let config = config(
+        &launch,
+        "http://127.0.0.1:2/v1",
+        "kimi",
+        Path::new("/p/plugin"),
+    );
     let agent = &config["agent"][AGENT];
     assert_eq!(agent["prompt"], "EA's instructions");
-    assert_eq!(agent["tools"], json!({"*": false, "ea_*": true}));
-    assert_eq!(agent["permission"], json!({"*": "deny", "ea_*": "allow"}));
+    assert_eq!(
+        agent["tools"],
+        json!({"*": false, "ea_*": true, "read": true})
+    );
+    assert_eq!(
+        agent["permission"],
+        json!({"*": "deny", "ea_*": "allow", "read": "allow"})
+    );
+    assert_eq!(config["plugin"], json!(["/p/plugin"]));
     assert_eq!(
         config["mcp"]["ea"]["headers"]["Authorization"],
         "Bearer t0ken"
@@ -122,6 +135,7 @@ fn the_server_s_config_gives_the_reviewer_ea_s_tools_and_nothing_else() {
         "the route's own provider comes from the operator's login"
     );
     assert_eq!(rules("ea")[1]["action"], "ea_*");
+    assert_eq!(rules("ea")[2]["action"], "read");
 
     let runtime = OpencodeRuntime {
         executable: PathBuf::from("/nonexistent/opencode"),
