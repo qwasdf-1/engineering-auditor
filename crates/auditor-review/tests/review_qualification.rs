@@ -103,7 +103,10 @@ fn two_scripted_runs_pass_every_gate_and_agree() {
         .hotspots
         .iter()
         .all(|overlap| overlap.shared == overlap.compared && overlap.compared > 0));
-    assert!(pair.plan.as_ref().is_some_and(|plan| plan.shared == 1));
+    assert!(pair
+        .plan
+        .as_ref()
+        .is_some_and(|plan| plan.shared == plan.compared && plan.compared > 0));
     assert!(qualification.usefulness.is_none());
 
     let text = serde_json::to_string(&qualification).unwrap();
@@ -354,8 +357,12 @@ fn runs_must_agree_and_one_run_is_not_enough() {
         .any(|failure| failure.contains("only one answered")));
 
     let elsewhere = tampered(&good, |value| {
-        let plan = &mut value["questions"][3]["answer"]["recommendations"][0];
-        plan["affected_finding_ids"] = json!(["EA-elsewhere"]);
+        for step in value["questions"][3]["answer"]["recommendations"]
+            .as_array_mut()
+            .unwrap()
+        {
+            step["affected_finding_ids"] = json!(["EA-elsewhere"]);
+        }
     });
     let plans = qualify(&fixture, &routes, &[good, elsewhere], &[]).unwrap();
     assert_eq!(plans.stability.pairs[0].plan.as_ref().unwrap().shared, 0);

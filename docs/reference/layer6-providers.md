@@ -112,7 +112,9 @@ once it is about `60_000 * n / cap`.
 
 A reply with no tool call, or one cut off at the token limit, is model
 output: it is not retried, and the review tells the model to read and then
-answer. Invalid tool arguments get a rejection result naming the error.
+answer. A stream that ends without a finish reason was cut off by the
+provider, not the model: it is a transport failure, retried like one, and
+not counted against the question's budget. Invalid tool arguments get a rejection result naming the error.
 When transcript capture is enabled, request and response bodies are kept
 complete after credential-header redaction.
 

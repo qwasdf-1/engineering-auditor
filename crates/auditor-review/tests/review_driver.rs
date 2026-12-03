@@ -696,6 +696,25 @@ fn a_streamed_chat_review_answers_every_question() {
 }
 
 #[test]
+fn a_stream_cut_off_before_it_finished_is_retried() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let mut routes = routes(&[("fake", ProviderProtocol::ChatCompletions)], 32, 8);
+    routes.providers[0].stream = true;
+    routes.validate().unwrap();
+    let script: Script = Box::new(|step| match step.request {
+        0 => Reply::CutOff,
+        _ => reviewer(step),
+    });
+    let Run { review, .. } = run(&fixture, &routes, script, None);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(
+        review.calls[0].failure,
+        Some(ProviderFailureClass::Transport)
+    );
+    assert_eq!((review.calls[1].retry, review.calls[1].failure), (1, None));
+}
+
+#[test]
 fn a_provider_out_of_capacity_costs_nothing_against_the_cost_budget() {
     let fixture = Fixture::scan(PYTHON_APP);
     // Each billed request is estimated at 10,000 µUSD and a question may
@@ -1016,6 +1035,32 @@ fn a_patch_is_checked_when_the_reviewer_asks_and_again_from_the_cache_when_accep
         1,
         "only the repeat says it reused a check"
     );
+}
+
+#[test]
+fn a_patch_the_review_cannot_check_is_refused_with_the_answer() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let routes = routes(&[("fake", ProviderProtocol::Messages)], 32, 8);
+    let script: Script = Box::new(|step| match (step.question.kind, step.turn) {
+        (QuestionKind::SharedRootCause, 1) => {
+            let mut answer = good_answer(step);
+            answer["recommendations"][0]["patch"] = json!("--- a/x\n+++ b/x\n");
+            Reply::Calls(vec![("answer_question", answer)])
+        }
+        _ => reviewer(step),
+    });
+    let Run { review, .. } = run(&fixture, &routes, script, None);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    let cluster = &review.questions[1];
+    assert!(
+        cluster.rejected_answers[0].contains("carries a patch, but this review checks none"),
+        "{:?}",
+        cluster.rejected_answers
+    );
+    assert!(cluster.answer.as_ref().unwrap().recommendations[0]
+        .patch
+        .is_none());
+    assert!(review.patch_checks.is_empty());
 }
 
 #[test]

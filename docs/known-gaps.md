@@ -108,11 +108,6 @@ What Engineering Auditor does not do, or does only partly, as of 1.5.0.
 - The review writes its JSON record only. No human-readable report shows
   its assessment, hotspot ranking, and remediation plan yet, and the
   digest does not include it.
-- The plan stability gate compares the findings the plans' top steps
-  resolve, so two plans proposing the same work in another order, each
-  step citing different findings, fail it: frigate's two Kimi runs share
-  7 of 8 steps but 2 of 39 resolved findings. It is being replaced by a
-  comparison of the whole step set, matched by each step's scope.
 - A run that provider failures stopped fails the coverage gate like an
   incomplete review, so a route's availability counts against its
   reviewing.

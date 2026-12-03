@@ -1,9 +1,12 @@
 //! Agreement between runs on one input. Questions are deterministic, so
 //! two runs ask the same ones; for each pair of runs, every hotspot
-//! question's top-ranked subjects and the plan's top steps (as the
-//! findings they resolve, since step IDs are content-derived) must overlap
-//! by at least the policy's share. A question one run answered and the
-//! other did not is a disagreement too.
+//! question's top-ranked subjects must overlap by at least the policy's
+//! share, and so must the two plans' steps: a step agrees when the other
+//! plan has a step resolving at least one of the same findings (step IDs
+//! are content-derived, and the same work cites scope IDs of different
+//! forms), whatever the order and however the work is split into steps.
+//! A question one run answered and the other did not is a disagreement
+//! too.
 
 use std::collections::BTreeSet;
 
@@ -18,7 +21,7 @@ use super::LISTED_FAILURES;
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct StabilityPolicy {
-    /// How many top hotspots, and top plan steps, are compared.
+    /// How many top-ranked hotspot subjects are compared.
     pub top: usize,
     /// The share of them two runs must have in common.
     pub min_overlap: f64,
@@ -54,7 +57,8 @@ pub struct PairStability {
     /// Indexes of the two runs.
     pub runs: [usize; 2],
     pub hotspots: Vec<RankingOverlap>,
-    /// Findings resolved by each plan's top steps, in common over all.
+    /// Steps of both plans that the other plan has a counterpart for,
+    /// over all steps of both plans.
     pub plan: Option<RankingOverlap>,
 }
 
@@ -113,14 +117,10 @@ fn compare_pair(
                 });
             }
             QuestionKind::RemediationPlan => {
-                let (left, right) = (
-                    top_findings(left, policy.top),
-                    top_findings(right, policy.top),
-                );
                 plan = Some(RankingOverlap {
                     question_id,
-                    shared: left.intersection(&right).count(),
-                    compared: left.union(&right).count(),
+                    shared: with_counterpart(left, right) + with_counterpart(right, left),
+                    compared: left.recommendations.len() + right.recommendations.len(),
                 });
             }
             QuestionKind::SharedRootCause | QuestionKind::ArchitectureReview => {}
@@ -198,18 +198,22 @@ fn one_sided(first: &EngineeringReview, second: &EngineeringReview) -> Vec<Strin
         .collect()
 }
 
-/// The findings the plan's first `top` steps, in ranking order, resolve.
-fn top_findings(plan: &QuestionAnswer, top: usize) -> BTreeSet<&str> {
-    plan.ranking
+/// How many of `plan`'s steps resolve a finding some step of `other`
+/// resolves.
+fn with_counterpart(plan: &QuestionAnswer, other: &QuestionAnswer) -> usize {
+    let resolved = other
+        .recommendations
         .iter()
-        .take(top)
-        .filter_map(|id| {
-            plan.recommendations
+        .flat_map(|step| &step.affected_finding_ids)
+        .collect::<BTreeSet<_>>();
+    plan.recommendations
+        .iter()
+        .filter(|step| {
+            step.affected_finding_ids
                 .iter()
-                .find(|step| step.recommendation_id.as_str() == id)
+                .any(|id| resolved.contains(id))
         })
-        .flat_map(|step| step.affected_finding_ids.iter().map(String::as_str))
-        .collect()
+        .count()
 }
 
 #[cfg(test)]

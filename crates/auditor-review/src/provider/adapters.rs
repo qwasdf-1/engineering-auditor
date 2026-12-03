@@ -157,12 +157,14 @@ impl<'a> BuiltinAdapter<'a> {
         let transport_response = self.transport.post(transport_request);
         match transport_response {
             Ok(mut response) => {
+                let mut cut_off = false;
                 if let Some(completion) = self
                     .config
                     .stream
                     .then(|| stream::assemble(&response.body))
                     .flatten()
                 {
+                    cut_off = stream::cut_off(&completion);
                     response.body = serde_json::to_vec(&completion).expect("completion JSON");
                 }
                 let transcript_response = TranscriptTransportResponse {
@@ -170,6 +172,21 @@ impl<'a> BuiltinAdapter<'a> {
                     body_size: response.body.len(),
                     body_text: decode_body(&response.body),
                 };
+                if cut_off && (200..300).contains(&response.status) {
+                    let failure = ProviderFailure::new(
+                        &self.config.id,
+                        model,
+                        ProviderFailureClass::Transport,
+                        true,
+                        stream::CUT_OFF,
+                    );
+                    call.finish_failure(
+                        &failure,
+                        TranscriptFailureDetails::default()
+                            .with_transport_response(Some(transcript_response)),
+                    );
+                    return Err(failure);
+                }
                 self.complete_call_dispatched(
                     response,
                     CallCompletion {

@@ -501,6 +501,25 @@
 
 ### Fixed
 
+- A streamed reply that ends without a finish reason is a transport
+  failure, retried and not counted against the question's budget. NVIDIA
+  NIM dropped Kimi K3.1 Pro streams mid-reasoning: 490 of the
+  30-repository corpus's 504 replies with no tool call ended so, each
+  counted as a model turn; with read timeouts they left 20 questions
+  unanswered, their budget spent.
+- A remediation plan with no steps is rejected; two Kimi runs had one
+  accepted.
+- An answer whose patch the review cannot check (no checker, a step
+  resolving no finding, or the patch checks spent) is rejected with the
+  answer, so the reviewer drops or fixes the patch, instead of being
+  accepted with the patch left unchecked and failing the patch-check gate.
+- Plan stability compares the two plans' steps: a step agrees when the
+  other plan has a step resolving one of the same findings, whatever the
+  order or split. Comparing the findings of each plan's top 3 steps failed
+  14 of the Kimi corpus's 17 plan pairs, though reading them shows 14
+  propose mostly the same work; the new comparison fails the other 3 (two
+  empty plans and one real disagreement). `--top` now applies to hotspots
+  only.
 - A repository map no longer gives two symbols one id. A Go signature
   repeating the blank name (`func f(_, _ string)`) declared two `_`
   parameters with the declaration's span, so the review refused the map as

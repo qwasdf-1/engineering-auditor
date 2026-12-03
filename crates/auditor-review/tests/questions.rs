@@ -373,6 +373,10 @@ fn answers_that_break_their_kind_are_refused() {
     empty_step.ranking = vec![unfounded.recommendation_id.as_str().to_string()];
     empty_step.recommendations = vec![unfounded];
     assert!(refused(3, &empty_step, &answers[..3]).contains("resolves no finding"));
+    let mut no_steps = answers[3].clone();
+    no_steps.recommendations.clear();
+    no_steps.ranking.clear();
+    assert!(refused(3, &no_steps, &answers[..3]).contains("the plan has no steps"));
 
     let lifecycle = |reason: Option<&str>| {
         let mut draft = answers[3].recommendations[0].to_draft();

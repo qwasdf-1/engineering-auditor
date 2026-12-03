@@ -7,7 +7,9 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use super::answer::{accept, accepted_markdown, answer_tool, earlier_answers, ANSWER_TOOL};
+use super::answer::{
+    accept, accepted_markdown, answer_tool, earlier_answers, with_refs, ANSWER_TOOL,
+};
 use super::checks::CHECK_TOOL;
 use super::conversation::{repeated, tool_result, Conversation};
 use super::revision::{addressable, draft_answer, held_summary};
@@ -186,6 +188,10 @@ impl QuestionSession<'_, '_, '_, '_, '_> {
             &self.review.known,
             &earlier,
         )?;
+        self.review
+            .checks
+            .refusal(&accepted.answer)
+            .map_err(|error| with_refs(error, &accepted.claim_ids, &accepted.recommendation_ids))?;
         let markdown = accepted_markdown(&accepted);
         Ok((accepted.answer, markdown))
     }

@@ -156,6 +156,12 @@ impl Question {
                 errors.extend(ranking_error(&answer.ranking, [], "item"));
             }
             QuestionKind::RemediationPlan => {
+                if answer.recommendations.is_empty() {
+                    errors.push(
+                        "the plan has no steps: list at least one step that resolves findings"
+                            .to_string(),
+                    );
+                }
                 errors.extend(
                     answer
                         .recommendations

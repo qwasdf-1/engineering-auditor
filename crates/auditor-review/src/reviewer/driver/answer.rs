@@ -559,7 +559,7 @@ fn draft(claim: &ClaimArgument, ids: &BTreeMap<&str, StableId>) -> ClaimDraft {
 }
 
 /// The checker's reasons name host IDs; name the reviewer's refs instead.
-fn with_refs(
+pub(super) fn with_refs(
     error: String,
     claim_ids: &[(String, StableId)],
     recommendation_ids: &[(String, StableId)],

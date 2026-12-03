@@ -39,6 +39,16 @@ pub(super) fn assemble(body: &[u8]) -> Option<Value> {
     (chunks > 0).then(|| completion.into_value())
 }
 
+/// Why a completion with no finish reason is a transport failure.
+pub(super) const CUT_OFF: &str = "the provider's stream ended before the completion finished";
+
+/// Whether the stream ended before the completion finished: every
+/// provider ends a whole completion with a finish reason, so one without
+/// it was cut off, however much reasoning it carried.
+pub(super) fn cut_off(completion: &Value) -> bool {
+    completion.get("choices").is_some() && completion["choices"][0]["finish_reason"].is_null()
+}
+
 #[derive(Default)]
 struct Completion {
     head: Map<String, Value>,
@@ -310,6 +320,23 @@ mod tests {
         assert_eq!(assemble(&body).unwrap()["error"]["code"], "3505");
         assert!(assemble(br#"{"choices": []}"#).is_none());
         assert!(assemble(b"data: {broken\n\n").is_none());
+    }
+
+    #[test]
+    fn a_stream_without_a_finish_reason_was_cut_off() {
+        let reasoning = json!({"choices": [{"delta": {"reasoning_content": "think"}}]});
+        let cut =
+            assemble(b"data: {\"choices\": [{\"delta\": {\"reasoning_content\": \"think\"}}]}\n\n")
+                .unwrap();
+        assert!(cut_off(&cut));
+        let whole = assemble(&stream(&[
+            reasoning,
+            json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+        ]))
+        .unwrap();
+        assert!(!cut_off(&whole));
+        let error = json!({"error": {"message": "overloaded"}});
+        assert!(!cut_off(&error));
     }
 
     #[test]

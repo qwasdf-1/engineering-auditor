@@ -129,7 +129,8 @@ tool, so a reviewer that reads until its budget runs out still answers.
 - the claim and recommendation validators, within the question's slots,
   families, and scope: every citation must be an ID the review has shown;
 - the kind's shape: every subject cited, rankings complete, a shared cause
-  explaining two or more findings, every plan step resolving one;
+  explaining two or more findings, a plan of at least one step, every plan
+  step resolving one;
 - seen code: every finding a recommendation resolves that has a line must
   lie in a source span the review has shown, by a read or in a question.
   The rejection names the unread lines and brings their source, which is
@@ -142,7 +143,10 @@ tool, so a reviewer that reads until its budget runs out still answers.
 - consistency with its citations: no claim may cite one ID both for and
   against itself, nor give a number for a measured value that none of its
   cited findings measured (the contradictions gate's check, applied while
-  the reviewer can still revise).
+  the reviewer can still revise);
+- checkable patches: a recommendation may carry a patch only when the
+  review checks patches, the step resolves a finding, and the checks left
+  cover the answer's new patches (a patch already checked costs none).
 
 A claim may cite a source span narrowed to lines inside one a read
 returned. A rejected answer goes back with its reasons, naming the

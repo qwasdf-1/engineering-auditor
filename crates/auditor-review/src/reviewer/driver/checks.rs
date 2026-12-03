@@ -94,6 +94,45 @@ impl<'a> PatchChecks<'a> {
         }
     }
 
+    /// Why an answer's patches cannot all be checked, naming each step:
+    /// the review checks none, a patch resolves no finding, or the checks
+    /// left are fewer than the new patches. Refused before the answer is
+    /// accepted, so the reviewer can drop or fix the patch.
+    pub(super) fn refusal(&self, answer: &QuestionAnswer) -> Result<(), String> {
+        let mut errors = Vec::new();
+        let mut new = BTreeSet::new();
+        for step in &answer.recommendations {
+            let Some(patch) = &step.patch else {
+                continue;
+            };
+            let id = step.recommendation_id.as_str();
+            if self.checker.is_none() {
+                errors.push(format!(
+                    "recommendation {id} carries a patch, but this review checks none: drop the patch"
+                ));
+            } else if step.affected_finding_ids.is_empty() {
+                errors.push(format!(
+                    "recommendation {id} carries a patch but resolves no finding: list what it resolves or drop the patch"
+                ));
+            } else {
+                let key = key(patch, &step.affected_finding_ids);
+                if !self.cache.contains_key(&key)
+                    && new.insert(key)
+                    && self.spent() + new.len() > self.limit
+                {
+                    errors.push(format!(
+                        "recommendation {id} carries a patch, but the review's patch checks are spent: drop the patch, or send one {CHECK_TOOL} already checked"
+                    ));
+                }
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
+    }
+
     /// The host checks every accepted recommendation that carries a patch.
     pub(super) fn accepted(&mut self, question: &Question, answer: &QuestionAnswer) {
         for step in &answer.recommendations {
@@ -127,13 +166,8 @@ impl<'a> PatchChecks<'a> {
         recommendation_id: Option<StableId>,
     ) -> Option<(Value, bool)> {
         let checker = self.checker?;
-        let cited = resolves
-            .iter()
-            .map(|id| id.strip_prefix("finding:").unwrap_or(id).to_string())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>();
-        let key = (sha256_digest_bytes(patch.as_bytes()), cited.clone());
+        let key = key(patch, resolves);
+        let cited = key.1.clone();
         let (check, repeated) = match self.cache.get(&key) {
             Some(check) => (check.clone(), true),
             None if self.spent() >= self.limit => return None,
@@ -156,6 +190,18 @@ impl<'a> PatchChecks<'a> {
         });
         Some((check, repeated))
     }
+}
+
+/// A check's cache key: the patch's digest and the findings it cites,
+/// without their `finding:` prefix, sorted and deduplicated.
+fn key(patch: &str, resolves: &[String]) -> (String, Vec<String>) {
+    let cited = resolves
+        .iter()
+        .map(|id| id.strip_prefix("finding:").unwrap_or(id).to_string())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    (sha256_digest_bytes(patch.as_bytes()), cited)
 }
 
 /// After a patch that did not apply: what to change before checking again.

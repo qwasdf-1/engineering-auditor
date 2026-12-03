@@ -34,6 +34,8 @@ pub enum Reply {
     Status(u16),
     /// HTTP 429 with `Retry-After` in seconds.
     RateLimited(u64),
+    /// A stream that ends after some reasoning, with no finish reason.
+    CutOff,
 }
 
 pub type Script = Box<dyn Fn(&Step<'_>) -> Reply + Send + Sync>;
@@ -113,13 +115,14 @@ impl Transport for FakeProvider {
             request: request_index,
             user: &user,
         });
-        if !matches!(reply, Reply::Status(_) | Reply::RateLimited(_)) {
+        let cut_off = matches!(reply, Reply::CutOff);
+        if !cut_off && !matches!(reply, Reply::Status(_) | Reply::RateLimited(_)) {
             state
                 .turns
                 .insert(question.question_id.as_str().to_string(), turn);
         }
         let mut response = wire(protocol, request_index, reply);
-        if streams && response.status == 200 {
+        if streams && !cut_off && response.status == 200 {
             response.body = streamed(&serde_json::from_slice(&response.body).unwrap());
         }
         Ok(response)
@@ -181,6 +184,13 @@ pub fn wire(protocol: ProviderProtocol, index: usize, reply: Reply) -> Transport
                 status: 429,
                 body: br#"{"error":{"message":"scripted failure"}}"#.to_vec(),
                 retry_after: Some(std::time::Duration::from_secs(seconds)),
+            }
+        }
+        Reply::CutOff => {
+            return TransportResponse {
+                status: 200,
+                body: b"data: {\"choices\": [{\"index\": 0, \"delta\": {\"reasoning_content\": \"Let me\"}}]}\n\n".to_vec(),
+                retry_after: None,
             }
         }
         Reply::Calls(calls) => (calls, None),

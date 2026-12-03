@@ -106,10 +106,25 @@ fails. Each run passes six gates:
   (the brief tightens it), and the patch-check limit all hold.
 
 Across runs, **stability** compares each pair: every hotspot question's top
-`top` subjects, and the findings the plan's top `top` steps resolve (step
-IDs are content-derived, so findings are what two plans share), must
-overlap by at least `min_overlap`. A question one run answered and the
-other did not is a disagreement, and one run alone cannot pass.
+`top` subjects must overlap by at least `min_overlap`, and so must the two
+plans' steps. A plan step agrees when the other plan has a step resolving
+at least one of the same findings; the share is the steps of both plans
+that agree over all their steps. Order is not compared, and one plan's
+step may be two of the other's. Findings are what two plans share: step
+IDs are content-derived, and the same work cites scope IDs of different
+forms (a `file:` ID in one run, a `source-span:` in the other). A question
+one run answered and the other did not is a disagreement, and one run
+alone cannot pass.
+
+The step comparison replaced two others on the 30-repository Kimi corpus
+(2026-12-02), where 17 repositories have both runs' plans. Reading the plan
+pairs, 14 propose mostly the same work and 3 do not: two second runs
+answered an empty plan, and mitmproxy's runs change the same files in
+different ways. The findings of each plan's top 3 steps passed 3 of the
+17 pairs, since rank order differs between runs. The findings of the whole
+plan passed 12, failing zulip, whose runs share 5 of 6 areas but cite 5
+and 25 findings for one of them. The new comparison passes the 14 and fails the 3; passing
+pairs score 0.69 to 1.0, the 3 failing ones 0.18 or less.
 
 ## Usefulness Rubric
 
@@ -271,7 +286,11 @@ No route has yet qualified on the rebuilt review.
   content was sent (`target/live-eval/phaseE-preflight-2.json` and its
   transcript). Imitating the OpenCode client would circumvent that
   restriction, so EA's anonymous adapter cannot qualify on OpenCode's free
-  tier. The free-route matrix needs another zero-cost route (an
+  tier. (Since 2026-12-02 the agent route reaches the free tier from
+  within OpenCode: each question runs in OpenCode's own server, with
+  OpenCode's `read` tool bound to EA's `read_source`; the operator
+  accepted this as within the free tier's terms. See
+  [layer6-providers.md](layer6-providers.md#agent-route).) The free-route matrix needs another zero-cost route (an
   operator-keyed free tier) or an operator decision to qualify on a keyed
   route; qualification is not relaxed to manufacture a pass.
 - Keyed free routes (2026-10-19). Mistral's free tier now qualifies at the
