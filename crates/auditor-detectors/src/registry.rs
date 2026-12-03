@@ -449,6 +449,14 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
         SourceDuplicateDetection
     ),
     spec!(
+        "near_duplicate_detection",
+        "structural",
+        Low,
+        Full,
+        "L2",
+        NearDuplicateDetection
+    ),
+    spec!(
         "architectural_layering",
         "systems_economics",
         Medium,

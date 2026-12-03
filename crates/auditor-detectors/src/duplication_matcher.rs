@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn find_clone_classes(files: &[TokenizedFile]) -> Vec<Finding> {
-    let seeds = seed_windows(files);
+pub(super) fn find_clone_classes(files: &[TokenizedFile]) -> Vec<CloneClass> {
+    let seeds = seed_windows(files, MIN_TOKENS);
     let mut classes: BTreeMap<(u64, usize), CloneClass> = BTreeMap::new();
     for locations in seeds.values().filter(|locations| locations.len() > 1) {
         build_seed_classes(files, locations, &mut classes);
@@ -14,28 +14,28 @@ pub(super) fn find_clone_classes(files: &[TokenizedFile]) -> Vec<Finding> {
             .then_with(|| canonical_occurrence(left).cmp(&canonical_occurrence(right)))
             .then_with(|| left.token_hash.cmp(&right.token_hash))
     });
-    let classes = suppress_overlapping_classes(classes, files.len());
-    classes
-        .into_iter()
-        .filter_map(|class| clone_finding(files, class))
-        .collect()
+    suppress_overlapping_classes(classes, files.len())
 }
 
-fn seed_windows(files: &[TokenizedFile]) -> BTreeMap<u64, Vec<WindowLocation>> {
+/// Every `length`-token window inside one function, by its rolling hash.
+pub(super) fn seed_windows(
+    files: &[TokenizedFile],
+    length: usize,
+) -> BTreeMap<u64, Vec<WindowLocation>> {
     let mut seeds: BTreeMap<u64, Vec<WindowLocation>> = BTreeMap::new();
-    let power = base_pow(MIN_TOKENS - 1);
+    let power = base_pow(length - 1);
     for (file, tokenized) in files.iter().enumerate() {
         let tokens = &tokenized.tokens;
-        if tokens.len() < MIN_TOKENS {
+        if tokens.len() < length {
             continue;
         }
-        let mut hash = hash_window(tokens[..MIN_TOKENS].iter().map(|token| token.hash));
-        for start in 0..=tokens.len() - MIN_TOKENS {
+        let mut hash = hash_window(tokens[..length].iter().map(|token| token.hash));
+        for start in 0..=tokens.len() - length {
             if start > 0 {
-                let incoming = tokens[start + MIN_TOKENS - 1].hash;
+                let incoming = tokens[start + length - 1].hash;
                 hash = roll(hash, tokens[start - 1].hash, incoming, power);
             }
-            if window_is_function_bounded(tokens, start) {
+            if window_is_function_bounded(tokens, start, length) {
                 seeds
                     .entry(hash)
                     .or_default()
@@ -50,9 +50,9 @@ fn seed_windows(files: &[TokenizedFile]) -> BTreeMap<u64, Vec<WindowLocation>> {
     seeds
 }
 
-fn window_is_function_bounded(tokens: &[DetectionToken], start: usize) -> bool {
+fn window_is_function_bounded(tokens: &[DetectionToken], start: usize, length: usize) -> bool {
     let owner = tokens[start].function_owner;
-    owner.is_some() && tokens[start + MIN_TOKENS - 1].function_owner == owner
+    owner.is_some() && tokens[start + length - 1].function_owner == owner
 }
 
 fn build_seed_classes(
@@ -128,8 +128,8 @@ fn has_equal_predecessor(
     // suppress every clone that starts at the function itself.
     if left.start == 0
         || right.start == 0
-        || !window_is_function_bounded(&files[left.file].tokens, left.start - 1)
-        || !window_is_function_bounded(&files[right.file].tokens, right.start - 1)
+        || !window_is_function_bounded(&files[left.file].tokens, left.start - 1, MIN_TOKENS)
+        || !window_is_function_bounded(&files[right.file].tokens, right.start - 1, MIN_TOKENS)
     {
         return false;
     }
@@ -168,7 +168,7 @@ fn extend_right(files: &[TokenizedFile], left: WindowLocation, right: WindowLoca
 }
 
 #[derive(Default)]
-struct AlphaMap {
+pub(super) struct AlphaMap {
     left_to_right: BTreeMap<u64, u64>,
     right_to_left: BTreeMap<u64, u64>,
 }
@@ -192,7 +192,11 @@ fn alpha_map_for(
     Some(mapping)
 }
 
-fn tokens_match(left: DetectionToken, right: DetectionToken, mapping: &mut AlphaMap) -> bool {
+pub(super) fn tokens_match(
+    left: DetectionToken,
+    right: DetectionToken,
+    mapping: &mut AlphaMap,
+) -> bool {
     if left.hash != right.hash || left.kind != right.kind {
         return false;
     }
@@ -232,8 +236,19 @@ fn differing_bindings(
     left: CloneOccurrence,
     right: CloneOccurrence,
 ) -> usize {
-    let left_tokens = &files[left.file].tokens[left.start..left.end];
-    let right_tokens = &files[right.file].tokens[right.start..right.end];
+    binding_differences(
+        &files[left.file].tokens[left.start..left.end],
+        &files[right.file].tokens[right.start..right.end],
+    )
+    .len()
+}
+
+/// The identifier and literal bindings that differ between two aligned
+/// token runs, as (left, right) identity pairs.
+pub(super) fn binding_differences(
+    left_tokens: &[DetectionToken],
+    right_tokens: &[DetectionToken],
+) -> BTreeSet<(u64, u64)> {
     let mut seen = BTreeSet::new();
     let mut parameters = BTreeSet::new();
     for (index, (left, right)) in left_tokens.iter().zip(right_tokens).enumerate() {
@@ -244,7 +259,7 @@ fn differing_bindings(
             parameters.insert((left.identity, right.identity));
         }
     }
-    parameters.len()
+    parameters
 }
 
 fn is_declaration(tokens: &[DetectionToken], index: usize) -> bool {
@@ -265,7 +280,7 @@ fn is_declaration(tokens: &[DetectionToken], index: usize) -> bool {
     ) || (is(tokens.get(index + 1), &["=", ":="]) && !is(previous, &[".", "->", "::"]))
 }
 
-fn parameterized_hash(tokens: &[DetectionToken]) -> u64 {
+pub(super) fn parameterized_hash(tokens: &[DetectionToken]) -> u64 {
     let mut identifiers = BTreeMap::new();
     let mut next_identifier = 1u64;
     hash_window(tokens.iter().map(|token| {
@@ -321,7 +336,7 @@ fn suppress_overlapping_classes(classes: Vec<CloneClass>, file_count: usize) -> 
     accepted
 }
 
-fn ranges_overlap(left: (usize, usize), right: (usize, usize)) -> bool {
+pub(super) fn ranges_overlap(left: (usize, usize), right: (usize, usize)) -> bool {
     left.0 < right.1 && right.0 < left.1
 }
 

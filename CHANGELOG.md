@@ -144,6 +144,14 @@
   504 at five minutes) sees it progress. The transcript records the
   assembled completion; the request body shows `"stream": true`.
 
+- `near_duplicate_detection` (full profile, structural): two regions of
+  one package that match token for token, allowing renamed identifiers and
+  literals, except for a few short edits (an inserted, deleted, or changed
+  statement of up to 24 tokens between matched runs), matching at least 75%
+  of their tokens. Where it reports a region, the
+  `source_duplicate_detection` finding for a copy inside it is dropped, so
+  one finding states the whole near-copy.
+
 ### Changed
 
 - A review's retrieval budget is 128 calls and 1 MiB (was 64 and 512 KiB),
@@ -500,6 +508,17 @@
   what it was for.
 
 ### Fixed
+
+- `source_duplicate_detection` dropped real copies as sync and async twins
+  when the functions had no name of their own: an arrow function or
+  function expression, and every C and C++ function (whose name is in its
+  declarator). Both read as unnamed, and an `async` anywhere in either
+  one's text marked it async. An anonymous function now goes by the
+  variable it is bound to (`const getSignedCookie = async (..) =>`), only
+  words before its parameters mark it async, and an unnamed function is
+  never a twin. On the 40 scanned library repositories this reports 8 more
+  copies (hono's `getCookie` and `getSignedCookie`, and libuv's loop
+  teardown in `unix/loop.c` and `win/core.c`, among them).
 
 - A streamed reply that ends without a finish reason is a transport
   failure, retried and not counted against the question's budget. NVIDIA

@@ -763,6 +763,7 @@ fn analyze_repository_run(
                 && spec.emits_role(&finding.provenance.source_role)
         })
     });
+    duplication::drop_superseded_clones(&mut findings);
     let definitions = registry::detector_registry(profile);
     let capability_executions = capability_executions(&definitions, &analysis_files, _graph_inputs);
     let analysis = RepositoryAnalysis {

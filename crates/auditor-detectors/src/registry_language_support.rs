@@ -138,7 +138,7 @@ const SUPPORT_RULES: &[PolicyRule] = &[
     ),
     rule(RUST_PYTHON_PARTIAL_IDS, partial(RUST_PYTHON)),
     rule(
-        &["source_duplicate_detection"],
+        &["source_duplicate_detection", "near_duplicate_detection"],
         partial(&["rust", "python", "javascript", "typescript", "go", "c"]),
     ),
     rule(&["orphan_symbol"], partial(RUST)),

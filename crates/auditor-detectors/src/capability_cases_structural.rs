@@ -155,6 +155,25 @@ fn duplicate_files(similar: bool) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The five copies of [`duplicate_files`], the odd ones with a statement
+/// inserted mid-body when `edited`; unedited, they are exact clones the
+/// near-duplicate detector leaves to `source_duplicate_detection`.
+fn near_duplicate_files(edited: bool) -> Vec<(String, String)> {
+    duplicate_files(true)
+        .into_iter()
+        .enumerate()
+        .map(|(index, (path, body))| {
+            if edited && index % 2 == 1 {
+                let inserted =
+                    format!("    count_{index} = count_{index}.wrapping_mul(3);\n    let result");
+                (path, body.replacen("    let result", &inserted, 1))
+            } else {
+                (path, body)
+            }
+        })
+        .collect()
+}
+
 fn churn_source() -> String {
     let mut source = "pub fn hotspot(data: &[u8]) {\n".to_string();
     for index in 0..12 {
@@ -680,6 +699,16 @@ pub(super) fn default_cases() -> Vec<CapabilityCase> {
         )
         .positive_files(duplicate_files(true))
         .negative_files(duplicate_files(false)),
+        CapabilityCase::new(
+            "near_duplicate_detection",
+            ScanProfile::Full,
+            "src/module_0.rs",
+            "",
+            "src/module_0.rs",
+            "",
+        )
+        .positive_files(near_duplicate_files(true))
+        .negative_files(near_duplicate_files(false)),
         CapabilityCase::new(
             "architectural_layering",
             ScanProfile::Gating,

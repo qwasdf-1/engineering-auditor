@@ -100,6 +100,7 @@ Structure, complexity, duplication, and maintainability.
 | `large_file` | exact_lexical | exact_lexical | exact_lexical | exact_lexical | exact_lexical | exact_lexical | exact_lexical | exact_lexical | exact_lexical | exact_lexical | exact_lexical | exact_lexical | exact_lexical | unsupported | unsupported |
 | `magic_literal_cluster` | partial | partial | partial | partial | partial | partial | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported |
 | `naming_convention` | partial | partial | partial | partial | partial | partial | partial | partial | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported |
+| `near_duplicate_detection` | partial | partial | partial | partial | partial | unsupported | unsupported | unsupported | partial | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported |
 | `npath_complexity` | semantic | semantic | semantic | semantic | semantic | semantic | semantic | semantic | semantic | semantic | unsupported | unsupported | unsupported | unsupported | unsupported |
 | `orphan_symbol` | partial | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported | unsupported |
 | `out_parameter` | not_applicable | unsupported | unsupported | unsupported | not_applicable | semantic | unsupported | unsupported | not_applicable | not_applicable | unsupported | unsupported | unsupported | unsupported | unsupported |
@@ -191,7 +192,7 @@ Markdown and structured-data cells are excluded from these source-language total
 | Layer | Semantic | Exact lexical | Partial | Unsupported | Not applicable |
 |---|---:|---:|---:|---:|---:|
 | L1 | 255 | 10 | 0 | 124 | 144 |
-| L2 | 150 | 30 | 53 | 189 | 111 |
+| L2 | 150 | 30 | 59 | 196 | 111 |
 | L3 | 96 | 0 | 0 | 62 | 11 |
 | L4 | 96 | 0 | 2 | 92 | 5 |
 | L5 | 89 | 1 | 0 | 56 | 36 |
@@ -265,10 +266,10 @@ Each unsupported catalog cell carries one of these executable limitation reasons
 | Below the precision bar on our own Rust (0 of 2): parsers receive string kinds from external APIs (tree-sitter node kinds), which an enum cannot replace. | 1 | 1 | Rust |
 | Below the precision bar on the corpus probe: writes to a parameter object's fields were designed output buffers and builders (okio segments, Newtonsoft readers), and C# `out`/`ref` parameters declare the write in the signature. | 2 | 1 | C#, Kotlin |
 | Below the precision bar on the corpus sample (1 of 16): one-line predicates and callbacks use conventional short names (`fn`, `xs`, `m`), and Rust inline tests are not excluded from the lexical spans. | 4 | 1 | Java, JavaScript, Rust, TypeScript |
-| Below the precision bar on the corpus sample (15 of 24): primitive specializations (int/long, float/double), mirror-image algorithms, and deliberately monomorphic copies repeat by necessity. | 1 | 1 | Java |
+| Below the precision bar on the corpus sample (15 of 24): primitive specializations (int/long, float/double), mirror-image algorithms, and deliberately monomorphic copies repeat by necessity. | 2 | 2 | Java |
 | Below the precision bar on the corpus sample (2 of 10): trait implementations, builder setters, and API facades (`get`/`post`) share callees by design. | 2 | 1 | Java, Rust |
 | Below the precision bar on the corpus sample (Kotlin 0 of 12, C# 5 of 12; C and C++ probed alike): literals are mostly byte layouts, encoding and hash specification constants (UTF-8, Base64, SHA, IEEE-754), and value-keyed caches, which naming would not clarify. | 4 | 1 | C, C++, C#, Kotlin |
-| Below the precision bar on the corpus sample (Kotlin 6 of 12, C# 7 of 12, C++ 2 of 9), for the reasons that deferred Java: per-type overloads and primitive specializations (`Varint32`/`Varint64`, `DateTime`/`DateTimeOffset`), mirror pairs (`Next`/`Prev`), and DSL families (`single`/`factory`/`scoped`) repeat by design. | 3 | 1 | C++, C#, Kotlin |
+| Below the precision bar on the corpus sample (Kotlin 6 of 12, C# 7 of 12, C++ 2 of 9), for the reasons that deferred Java: per-type overloads and primitive specializations (`Varint32`/`Varint64`, `DateTime`/`DateTimeOffset`), mirror pairs (`Next`/`Prev`), and DSL families (`single`/`factory`/`scoped`) repeat by design. | 6 | 2 | C++, C#, Kotlin |
 | C and C++ have no single naming convention (K&R snake_case, Google C++ PascalCase types, Win32 Hungarian); the rule needs a per-project convention to compare against. | 2 | 1 | C, C++ |
 | C and C++ have no standard manifest; vcpkg and Conan manifests are not parsed yet. | 2 | 1 | C, C++ |
 | C has no classes; a struct-plus-functions module would need ownership by naming convention or first parameter, which the structure facts do not model. | 1 | 1 | C |
@@ -303,7 +304,7 @@ Each unsupported catalog cell carries one of these executable limitation reasons
 | Needs the receiver-method call shape: shared callees here are mostly methods on different receivers. | 3 | 1 | Go, JavaScript, TypeScript |
 | Needs type-member ownership: methods attached to a type through `impl` blocks or receivers. | 2 | 1 | Go, Rust |
 | No corpus evidence: the probe over the Kotlin and C# repositories produced no finding, so the cell has no precision sample. | 2 | 1 | C#, Kotlin |
-| No grammar-backed capability and adversarial negative boundary has been qualified for this detector-language pair. | 208 | 70 | Julia, Ruby, Shell |
+| No grammar-backed capability and adversarial negative boundary has been qualified for this detector-language pair. | 211 | 71 | Julia, Ruby, Shell |
 | No qualified language-specific API identity and dataflow boundary exists for this security capability. | 18 | 6 | Julia, Ruby, Shell |
 | Qualified on Python only; the Tier-1 extensions were reviewed and deferred (type names in lexical spans, conventional short names, shared receiver callees), and the Tier-2 grammars share those blockers. | 16 | 4 | C, C++, C#, Kotlin |
 | Reviewed and rejected: every corpus `panic` was an API-contract guard, the convention that demoted the Rust cell to the full profile. | 1 | 1 | Go |

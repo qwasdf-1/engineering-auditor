@@ -22,6 +22,7 @@ pub(super) fn l2_capability_files(
         "sibling_call_redundancy" => sibling_functions(language, positive)?,
         "class_structure_metrics" => class_with_methods(language, if positive { 41 } else { 2 })?,
         "source_duplicate_detection" => return duplicate_sources(language, positive),
+        "near_duplicate_detection" => return near_duplicate_sources(language, positive),
         other => return shaped_source(other, language, positive),
     };
     Some(vec![(
@@ -267,6 +268,33 @@ fn duplicate_sources(language: &str, positive: bool) -> Option<Vec<(String, Stri
         })
         .collect::<Option<Vec<_>>>()?;
     Some(files)
+}
+
+/// The copies of [`duplicate_sources`], the odd ones with a statement
+/// inserted before the result when `edited`; unedited, they are exact clones.
+fn near_duplicate_sources(language: &str, edited: bool) -> Option<Vec<(String, String)>> {
+    let files = duplicate_sources(language, true)?;
+    Some(
+        files
+            .into_iter()
+            .enumerate()
+            .map(|(index, (path, source))| {
+                if !edited || index % 2 == 0 {
+                    return (path, source);
+                }
+                let mut lines = source.lines().map(str::to_string).collect::<Vec<_>>();
+                if let Some(at) = lines.iter().position(|line| line.contains("result")) {
+                    let indent = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
+                    let inserted = statement(
+                        language,
+                        &format!("count{index} = accumulate(count{index}, 3)"),
+                    );
+                    lines.insert(at, format!("{indent}{inserted}"));
+                }
+                (path, lines.join("\n") + "\n")
+            })
+            .collect(),
+    )
 }
 
 fn accumulating_function(language: &str, index: usize) -> Option<String> {

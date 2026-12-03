@@ -6,6 +6,8 @@ use crate::ast_scan::AstScan;
 use crate::config::AuditorConfig;
 use crate::{util, AuditedFile};
 
+pub(crate) const SOURCE_DUPLICATE_DETECTOR: &str = "source_duplicate_detection";
+
 pub(crate) fn source_duplicate_finding(
     title: &'static str,
     message: impl Into<String>,
@@ -75,6 +77,10 @@ pub(crate) fn large_file_findings(
 
 pub(crate) fn source_duplicate_detection_findings(scan: AstScan<'_, '_>) -> Vec<Finding> {
     crate::duplication::copy_paste_detect(scan)
+}
+
+pub(crate) fn near_duplicate_detection_findings(scan: AstScan<'_, '_>) -> Vec<Finding> {
+    crate::duplication::near_duplicate_detect(scan)
 }
 
 fn severity_for_threshold(actual: usize, strict: usize) -> Severity {

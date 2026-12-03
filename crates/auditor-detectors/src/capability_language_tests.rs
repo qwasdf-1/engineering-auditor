@@ -1015,6 +1015,12 @@ fn python_capability_files(detector: &str, positive: bool) -> Option<Vec<(String
                 .map(|index| format!("def operation_{index}():\n    pass\n"))
                 .collect(),
         ),
+        "near_duplicate_detection" => one(if positive {
+            "def process_values(items, factor):\n    total = 0\n    for item in items:\n        if item > factor:\n            total += item * factor\n        elif item < 0:\n            total -= abs(item)\n    average = total / max(len(items), 1)\n    if average > factor:\n        return average - factor\n    return average + factor\n\ndef aggregate_scores(entries, multiplier):\n    result = 0\n    for item in entries:\n        if item > multiplier:\n            result += item * multiplier\n        elif item < 0:\n            result -= abs(item)\n    result += multiplier\n    average = result / max(len(entries), 1)\n    if average > multiplier:\n        return average - multiplier\n    return average + multiplier\n"
+        } else {
+            "def process_values(items, factor):\n    total = 0\n    for item in items:\n        if item > factor:\n            total += item * factor\n        elif item < 0:\n            total -= abs(item)\n    average = total / max(len(items), 1)\n    if average > factor:\n        return average - factor\n    return average + factor\n\ndef aggregate_scores(entries, multiplier):\n    result = 0\n    for item in entries:\n        if item > multiplier:\n            result += item * multiplier\n        elif item < 0:\n            result -= abs(item)\n    average = result / max(len(entries), 1)\n    if average > multiplier:\n        return average - multiplier\n    return average + multiplier\n"
+        }
+        .to_string()),
         "source_duplicate_detection" => one(if positive {
             "def process_values(items, factor):\n    total = 0\n    for item in items:\n        if item > factor:\n            total += item * factor\n        elif item < 0:\n            total -= abs(item)\n    average = total / max(len(items), 1)\n    if average > factor:\n        return average - factor\n    return average + factor\n\ndef aggregate_scores(entries, multiplier):\n    result = 0\n    for item in entries:\n        if item > multiplier:\n            result += item * multiplier\n        elif item < 0:\n            result -= abs(item)\n    average = result / max(len(entries), 1)\n    if average > multiplier:\n        return average - multiplier\n    return average + multiplier\n"
         } else {

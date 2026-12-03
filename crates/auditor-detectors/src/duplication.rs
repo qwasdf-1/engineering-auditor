@@ -14,6 +14,9 @@ const MIN_LINES: usize = 8;
 
 #[path = "duplication_filters.rs"]
 mod filters;
+#[path = "duplication_gapped.rs"]
+mod gapped;
+pub(crate) use gapped::drop_superseded_clones;
 #[path = "duplication_matcher.rs"]
 mod matcher;
 use filters::{
@@ -23,7 +26,10 @@ use filters::{
 };
 #[cfg(test)]
 use matcher::{base_pow, roll};
-use matcher::{find_clone_classes, fnv1a_hash, hash_window, token_hash};
+use matcher::{
+    binding_differences, find_clone_classes, fnv1a_hash, hash_window, parameterized_hash,
+    ranges_overlap, seed_windows, token_hash, tokens_match, AlphaMap,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -91,6 +97,24 @@ struct CloneClass {
 }
 
 pub(crate) fn copy_paste_detect(scan: AstScan<'_, '_>) -> Vec<Finding> {
+    detect_by_language(scan, |files| {
+        find_clone_classes(files)
+            .into_iter()
+            .filter_map(|class| clone_finding(files, class))
+            .collect()
+    })
+}
+
+pub(crate) fn near_duplicate_detect(scan: AstScan<'_, '_>) -> Vec<Finding> {
+    detect_by_language(scan, gapped::find_gapped_clones)
+}
+
+/// Tokenizes every source file long enough to hold a clone and runs
+/// `detect` over each language's files in path order.
+fn detect_by_language(
+    scan: AstScan<'_, '_>,
+    detect: impl Fn(&[TokenizedFile]) -> Vec<Finding>,
+) -> Vec<Finding> {
     let mut by_language: BTreeMap<Language, Vec<TokenizedFile>> = BTreeMap::new();
     let mut packages = BTreeMap::new();
     ast_scan::visit_ast_files(scan, Language::is_source, |file, tree, _language| {
@@ -118,7 +142,7 @@ pub(crate) fn copy_paste_detect(scan: AstScan<'_, '_>) -> Vec<Finding> {
     let mut findings = Vec::new();
     for files in by_language.values_mut() {
         files.sort_by(|left, right| left.path.cmp(&right.path));
-        findings.extend(find_clone_classes(files));
+        findings.extend(detect(files));
     }
     findings.sort_by(|left, right| {
         (left.primary_path(), &left.title, &left.id).cmp(&(
@@ -208,7 +232,20 @@ fn collect_tokens(
 /// constant body declares it.
 fn function_signature(node: AstNode<'_>) -> Owner {
     let name = node.child_by_field_name("name");
-    let head_end = name.map_or(node.end_byte(), |name| name.start_byte());
+    // An anonymous function's head ends at its parameters, so a body word
+    // (`{ async: false }`) never reads as the keyword.
+    let head_end = name
+        .or_else(|| node.child_by_field_name("parameters"))
+        .or_else(|| node.child_by_field_name("parameter"))
+        .or_else(|| node.child_by_field_name("body"))
+        .map_or(node.end_byte(), |head| head.start_byte());
+    // An anonymous function bound to a variable (`const parse = async () =>`)
+    // goes by the variable's name.
+    let name = name.or_else(|| {
+        node.parent()
+            .filter(|parent| parent.kind() == "variable_declarator")
+            .and_then(|declarator| declarator.child_by_field_name("name"))
+    });
     let head = node
         .text()
         .get(..head_end - node.start_byte())
@@ -285,54 +322,71 @@ fn classify_token(kind: &str, text: &str) -> TokenKind {
     TokenKind::Syntax
 }
 
-fn clone_finding(files: &[TokenizedFile], class: CloneClass) -> Option<Finding> {
-    // An extraction that needs more parameters than the parameter budget
-    // (table rows, parallel match arms) is not a reasonable refactoring.
-    let representative = canonical_occurrence(&class)?;
+/// Repetition a shared extraction would not improve: sync and async twins,
+/// table rows, state-machine arms, locale tables, and clones needing more
+/// parameters than the parameter budget.
+fn is_intended_repetition(files: &[TokenizedFile], class: &CloneClass) -> bool {
+    let Some(representative) = canonical_occurrence(class) else {
+        return true;
+    };
     let representative_tokens =
         &files[representative.file].tokens[representative.start..representative.end];
-    if is_sync_async_twin(files, &class)
+    is_sync_async_twin(files, class)
         || class.parameters > crate::TOO_MANY_PARAMETERS_THRESHOLD
         || is_parallel_rows(representative_tokens)
-        || abuts_as_rows(files, &class)
-        || is_state_machine_repetition(files, &class)
-        || is_locale_repetition(files, &class)
-    {
+        || abuts_as_rows(files, class)
+        || is_state_machine_repetition(files, class)
+        || is_locale_repetition(files, class)
+}
+
+fn clone_finding(files: &[TokenizedFile], class: CloneClass) -> Option<Finding> {
+    if is_intended_repetition(files, &class) {
         return None;
     }
+    let representative = canonical_occurrence(&class)?;
+    let first = &files[representative.file];
+    let start = first.tokens.get(representative.start)?;
+    let finding = crate::bloat::source_duplicate_finding(
+        "Normalized source clone class exceeds budget",
+        format!(
+            "Clone class spans {} normalized tokens across {} non-overlapping occurrence(s).",
+            class.token_count,
+            class.occurrences.len()
+        ),
+        Severity::Medium,
+        Confidence::High,
+        &first.path,
+        Some(start.start_line),
+    )
+    .with_recommendation(
+        "Consolidate the repeated behavior only when a shared owner reduces total coupling.",
+    )
+    .with_evidence("token_count", class.token_count);
+    Some(with_clone_identity(finding, files, &class, "clone"))
+}
+
+/// `finding` anchored on `class` (`{anchor}:{hash}`), with the class hash,
+/// its differing bindings, and each occurrence as evidence.
+fn with_clone_identity(
+    finding: Finding,
+    files: &[TokenizedFile],
+    class: &CloneClass,
+    anchor: &str,
+) -> Finding {
     let occurrences = class
         .occurrences
         .iter()
         .map(|occurrence| occurrence_label(files, *occurrence))
         .collect::<Vec<_>>();
-    let first = &files[representative.file];
-    let start = first.tokens.get(representative.start)?;
-    Some(
-        crate::bloat::source_duplicate_finding(
-            "Normalized source clone class exceeds budget",
-            format!(
-                "Clone class spans {} normalized tokens across {} non-overlapping occurrence(s).",
-                class.token_count,
-                occurrences.len()
-            ),
-            Severity::Medium,
-            Confidence::High,
-            &first.path,
-            Some(start.start_line),
-        )
-        .with_recommendation(
-            "Consolidate the repeated behavior only when a shared owner reduces total coupling.",
-        )
+    finding
         .with_anchor(auditor_core::FindingAnchor::Structural(format!(
-            "clone:{:016x}",
+            "{anchor}:{:016x}",
             class.token_hash
         )))
         .with_evidence("clone_class", format!("{:016x}", class.token_hash))
-        .with_evidence("token_count", class.token_count)
         .with_evidence("differing_bindings", class.parameters)
         .with_evidence("occurrence_count", occurrences.len())
-        .with_evidence("occurrences", occurrences),
-    )
+        .with_evidence("occurrences", occurrences)
 }
 
 fn canonical_occurrence(class: &CloneClass) -> Option<CloneOccurrence> {
@@ -391,15 +445,20 @@ mod tests {
         }
     }
 
+    /// Both clone detectors over `files`, as a full scan reports them.
     fn detect(files: &[crate::AuditedFile]) -> Vec<Finding> {
         let cache = util::FileCache::new(files);
         let mut repo_ast = auditor_ast::RepoAst::new();
-        copy_paste_detect(AstScan::new(
+        let method = crate::AnalysisMethod::Ast;
+        let mut findings = copy_paste_detect(AstScan::new(files, method, &cache, &mut repo_ast));
+        findings.extend(near_duplicate_detect(AstScan::new(
             files,
-            crate::AnalysisMethod::Ast,
+            method,
             &cache,
             &mut repo_ast,
-        ))
+        )));
+        drop_superseded_clones(&mut findings);
+        findings
     }
 
     fn clone_source(name: &str, variable: &str, literal: usize) -> String {
@@ -472,6 +531,79 @@ mod tests {
             (forward[0].id.clone(), forward[0].evidence.clone()),
             (reverse[0].id.clone(), reverse[0].evidence.clone())
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A body whose two halves are each shorter than an exact clone, with
+    /// `between` inserted where they meet.
+    fn gapped_source(name: &str, between: &str) -> String {
+        format!(
+            "fn {name}(input: &[i32], limit: i32) -> i32 {{
+    let mut total = 0;
+    for item in input {{
+        if *item > limit {{
+            total += item * 3;
+        }} else if *item < 0 {{
+            total -= item.abs();
+        }}
+    }}
+{between}
+    let average = total / input.len().max(1) as i32;
+    if average > limit {{ average - limit }} else {{ limit }}
+}}
+"
+        )
+    }
+
+    fn near_duplicates(findings: &[Finding]) -> Vec<&Finding> {
+        findings
+            .iter()
+            .filter(|finding| finding.detector == gapped::DETECTOR)
+            .collect()
+    }
+
+    #[test]
+    fn an_inserted_statement_joins_two_short_runs_into_one_gapped_clone() {
+        let root = temp_root("gapped-clone");
+        let first = make_file(&root, "src/first.rs", &gapped_source("first", ""));
+        let second = make_file(
+            &root,
+            "src/second.rs",
+            &gapped_source("second", "    total += limit;"),
+        );
+        let findings = detect(&[first, second]);
+        let gapped = near_duplicates(&findings);
+        assert_eq!(findings.len(), 1, "{findings:#?}");
+        assert_eq!(gapped.len(), 1);
+        assert_eq!(
+            gapped[0].evidence.get("edits"),
+            Some(&auditor_core::EvidenceValue::Integer(1))
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn regions_that_share_only_a_short_run_are_not_gapped_clones() {
+        let root = temp_root("gapped-unrelated");
+        let first = make_file(&root, "src/first.rs", &gapped_source("first", ""));
+        let second = make_file(
+            &root,
+            "src/second.rs",
+            "fn second(input: &[i32], limit: i32) -> i32 {
+    let mut total = 0;
+    for item in input {
+        if *item > limit {
+            total += item * 3;
+        } else if *item < 0 {
+            total -= item.abs();
+        }
+    }
+    let names = input.iter().map(|item| item.to_string()).collect::<Vec<_>>();
+    names.join(\",\").len() as i32 + limit
+}
+",
+        );
+        assert!(near_duplicates(&detect(&[first, second])).is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -652,6 +784,53 @@ fn provenance_value(finding: &Finding) -> Value {
             detect(std::slice::from_ref(&file)).len(),
             1,
             "a sync copy is a clone"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bound_anonymous_functions_pair_as_twins_by_their_variable_names() {
+        let root = temp_root("bound-twins");
+        let body = r#"  const response = transport.handle(request);
+  if (response.status >= 400) {
+    log(response, request);
+    raiseError(response.status, request.url);
+  }
+  const headers = Object.fromEntries(response.headers);
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.startsWith("x-")) {
+      request.meta[name] = value;
+    }
+  }
+  const cookies = parseCookies(headers["set-cookie"], request.url);
+  request.session.update(cookies);
+  metrics.record(request.url, response.status, clock() - request.started);
+  return request;
+"#;
+        std::fs::create_dir_all(&root).unwrap();
+        let write = |second: &str| {
+            let source = format!(
+                "export const send = (request, transport) => {{\n{body}}};\n\nexport const {second} (request, transport) => {{\n{body}}};\n"
+            );
+            let absolute = root.join("client.js");
+            std::fs::write(&absolute, &source).unwrap();
+            crate::AuditedFile {
+                absolute,
+                relative: "client.js".into(),
+                language: Language::JavaScript,
+                bytes: source.len() as u64,
+                role: crate::SourceRole::Production,
+            }
+        };
+        let twins = write("asend = async");
+        assert!(detect(std::slice::from_ref(&twins)).is_empty());
+        // Before functions took their variable's name, both were unnamed
+        // and an `async` anywhere in either made them twins.
+        let copy = write("sendSigned = async");
+        assert_eq!(
+            detect(std::slice::from_ref(&copy)).len(),
+            1,
+            "an async function of another name is a clone"
         );
         std::fs::remove_dir_all(root).unwrap();
     }

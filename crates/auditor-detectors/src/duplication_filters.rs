@@ -41,6 +41,11 @@ pub(super) fn is_sync_async_twin(files: &[TokenizedFile], class: &CloneClass) ->
         else {
             return false;
         };
+        // Unnamed functions (callbacks, and C functions, whose name sits in
+        // a declarator) cannot be paired by name.
+        if owner.name.is_empty() {
+            return false;
+        }
         if owner.is_async {
             asynchronous.insert(owner.name.as_str());
         } else {

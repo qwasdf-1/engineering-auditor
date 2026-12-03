@@ -74,6 +74,9 @@ fn run_foundation_owner(
         DetectorOwner::SourceDuplicateDetection => {
             bloat::source_duplicate_detection_findings(context.ast_scan())
         }
+        DetectorOwner::NearDuplicateDetection => {
+            bloat::near_duplicate_detection_findings(context.ast_scan())
+        }
         _ => return None,
     })
 }

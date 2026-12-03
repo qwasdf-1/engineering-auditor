@@ -1,7 +1,7 @@
 # Layer 2 — Structural Engineering
 
-Profile: 22 gating (all scans) + 19 full-only (full scans only)
-Detectors: 41 default plus 3 gated behind `graph-analysis`.
+Profile: 22 gating (all scans) + 20 full-only (full scans only)
+Detectors: 42 default plus 3 gated behind `graph-analysis`.
 Full per-language coverage matrix in
 [`language-support.md`](./language-support.md).
 
@@ -302,7 +302,11 @@ argument lists of literals only (help-table rows). A clone whose async
 occurrences are all twins of sync ones (`send` and `async send`, `close` and
 `aclose`, `handle_request` and `handle_async_request`, `__enter__` and
 `__aenter__`) is not reported: Python and JavaScript cannot share a body across
-the two without code generation. Sync code repeated inside such twins (a
+the two without code generation. An anonymous function goes by the name of
+the variable it is assigned to (zod's two `const fn` parse closures), and only
+the words before its parameters can mark it `async`. An unnamed function (a
+callback, or a C or C++ function, whose name is in its declarator) is never a
+twin. Sync code repeated inside such twins (a
 synchronous decode-and-flush tail) still counts. A clone whose occurrences
 differ in more distinct identifier or literal bindings than the
 `too_many_parameters` budget (5) is not reported either: its extraction would
@@ -327,6 +331,51 @@ Tier-2 languages, C qualifies (11/12: libuv's per-platform backends copy code
 the project already shares elsewhere). Kotlin (6/12), C# (7/12), and C++ (2/9)
 are deferred for Java's reasons: per-type overloads, primitive
 specializations, mirror pairs, and DSL families (`single`/`factory`/`scoped`).
+
+Language contract: see [`language-support.md`](./language-support.md).
+
+---
+
+## `near_duplicate_detection` (full)
+
+Reports one finding per class of regions that are copies of each other except
+for a few short edits: an inserted, deleted, or changed statement, or a renaming
+that breaks partway.
+
+Algorithm: the token stream is `source_duplicate_detection`'s. A 12-token window
+that occurs in two to sixteen places pairs the functions holding it, within
+one build package. For each pair, the maximal runs of matching tokens (the 256
+longest) are chained in order when each gap between consecutive runs is at most
+24 tokens on both sides, and the chain matching the most tokens is taken, then
+the next among runs it did not use, until a chain would match fewer than 50
+tokens. A chain is reported when it has at least two runs, its matched tokens
+keep one consistent renaming of identifiers and literals (a token that breaks
+it counts as edited), it matches at least 50 tokens and 75% of the two regions'
+tokens, and each region spans at least eight lines. Pairs whose regions overlap
+join one class. The exclusions of `source_duplicate_detection` apply: sync and
+async twins, the binding budget, row tables, enum state machines, and locale
+files. Evidence records `matched_tokens`, `similarity_percent` (matched tokens
+over both regions' tokens), `edits` (gaps between runs), `differing_bindings`,
+and each occurrence.
+
+A `source_duplicate_detection` finding whose every occurrence lies inside an
+occurrence of one reported near-duplicate is dropped from the scan, so a copy
+with one edit is reported once, as the whole region, rather than as the two
+exact halves around the edit. The gating profile does not run this detector and
+keeps every exact finding.
+
+Profile: `full` since its introduction. On the 40 scanned repositories of the
+library corpus slice it reports 353 classes in 21 repositories and supersedes
+157 of 450 exact findings. Similarity quartiles are 83, 89, and 94%; 212
+classes have one edit, 94 two, and 47 three or more; 67 have three or more
+occurrences. Of a sample of 20, 12 can be extracted into shared code, 7 are
+borderline (mirror pairs such as ESLint's forward and backward token cursors,
+parallel option switches, and two passes over one list), and 1 is a sync and
+async twin the twin rule cannot pair, because its async half is a closure
+inside the sync method (zod's pipeline `_parse`). Classes join through
+overlapping regions, so one class can collect several regions of one function:
+libuv's poll loops form one class of 14 regions across six backends. It adds
+up to 6% to a full scan (libuv 3.53 to 3.73 s, ESLint 7.76 to 7.84 s).
 
 Language contract: see [`language-support.md`](./language-support.md).
 

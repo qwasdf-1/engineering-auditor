@@ -4,6 +4,12 @@ What Engineering Auditor does not do, or does only partly, as of 1.5.0.
 
 ## Analysis Depth
 
+- Duplicate detection compares token sequences. `source_duplicate_detection`
+  finds copies with renamed identifiers and literals, and
+  `near_duplicate_detection` (full profile) also finds copies with a few
+  short edits. Neither finds code that does the same thing written
+  differently: reordered independent statements, a `while` loop for a `for`
+  loop, recursion for iteration, or a different parameter shape.
 - Analysis is syntax-based. There is no type checking, whole-program
   dataflow, alias analysis, or general control-flow graph, so detectors that
   would need them stay silent rather than guess. Your language's own linters
