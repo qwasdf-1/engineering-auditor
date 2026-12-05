@@ -21,9 +21,10 @@ qualifies on:
 - `route_sets`: the routes that may qualify, by file and digest
   (`mistral_glm`, Mistral's paid GLM 5.3 Flash streamed; `nvidia_glm`,
   the same model free on NVIDIA NIM; `nvidia_kimi`, Kimi K3.1 Pro free on
-  NIM; `mistral_free`; `openrouter_free`; the anonymous OpenCode route kind is
-  removed, since OpenCode's free models serve only OpenCode itself, which
-  the agent route drives over MCP);
+  NIM; `mistral_free`; `openrouter_free`; `opencode_deepseek`, DeepSeek
+  V4.1 Flash free in OpenCode over the agent route, marked
+  `"kind": "agent_route"`; the anonymous OpenCode route kind is removed,
+  since OpenCode's free models serve only OpenCode itself);
 - `run_plan`: runs per repository (two), the history window, and the
   patch-check settings;
 - `stability`: the share of hotspot verdicts and plan steps two runs must
@@ -76,8 +77,9 @@ report, map, and history they read
 (`contracts/review-qualification-v1.schema.json`). It calls no provider.
 `--repo-root` names a checkout of the scanned commit, from which it rebuilds
 the source the review attached to each question and showed for lines a
-recommendation changes. It exits 1 with the result on stdout when a gate
-fails. Each run passes six gates:
+recommendation changes. The runs' route is given as `--routes` or, for
+runs over an agent route, `--agent-route`. It exits 1 with the result on
+stdout when a gate fails. Each run passes six gates:
 
 - **binding**: the record's schema, source digest, template digest, prompt
   bundle, routes digest, brief digest, and orientation pack are the ones the
@@ -105,7 +107,10 @@ fails. Each run passes six gates:
 - **budget**: every call went to a route target; the recorded spend adds up
   from the calls, with costs from the routes; the review's and each
   question's provider budget, the output-token limit, the retrieval budget
-  (the brief tightens it), and the patch-check limit all hold.
+  (the brief tightens it), and the patch-check limit all hold. On an agent
+  route every call (one a session) went to the route's runtime and model,
+  and its spend adds up; its per-question tool-call and time limits are
+  the runtime's to enforce, since the record keeps neither per question.
 
 Across runs, **stability** compares each pair, and each comparison must
 agree on at least `min_overlap` of what it compares. For each hotspot

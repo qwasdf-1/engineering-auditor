@@ -29,10 +29,10 @@ pub use driver::{
 pub use orientation::{OrientationPack, MINIMUM_ORIENTATION_BYTES, TARGET_ORIENTATION_BYTES};
 pub use qualification::{
     qualify_reviews, usefulness_sheet, Agreement, Gate, GateResult, ItemKind, Novelty,
-    PairStability, QualificationInputs, RecordedReview, ReviewQualification, RunQualification,
-    ScoreCheck, StabilityPolicy, StabilityResult, UsefulnessItem, UsefulnessScores,
-    UsefulnessSheet, UsefulnessStatus, UsefulnessSummary, REVIEW_QUALIFICATION_SCHEMA_VERSION,
-    USEFULNESS_SHEET_SCHEMA_VERSION,
+    PairStability, QualificationInputs, QualifiedRoute, RecordedReview, ReviewQualification,
+    RunQualification, ScoreCheck, StabilityPolicy, StabilityResult, UsefulnessItem,
+    UsefulnessScores, UsefulnessSheet, UsefulnessStatus, UsefulnessSummary,
+    REVIEW_QUALIFICATION_SCHEMA_VERSION, USEFULNESS_SHEET_SCHEMA_VERSION,
 };
 pub use questions::{
     Disposition, HotspotVerdict, Question, QuestionAnswer, QuestionKind, QuestionSubject,

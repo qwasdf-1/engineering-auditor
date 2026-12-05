@@ -19,7 +19,7 @@
         "brief": { "$ref": "#/$defs/binding" }
       }
     },
-    "route_sets": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/binding" } },
+    "route_sets": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/route_set" } },
     "repositories": {
       "type": "object",
       "additionalProperties": false,
@@ -81,6 +81,16 @@
       "properties": {
         "path": { "type": "string" },
         "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      }
+    },
+    "route_set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "digest"],
+      "properties": {
+        "path": { "type": "string" },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "kind": { "enum": ["routes", "agent_route"], "description": "Provider routes (the default), or an agent route the runs went over." }
       }
     }
   }

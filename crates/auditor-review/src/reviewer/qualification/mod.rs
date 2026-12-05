@@ -23,7 +23,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::driver::{canonical_digest, EngineeringReview, QuestionStatus};
+use super::driver::{canonical_digest, AgentRoute, EngineeringReview, QuestionStatus};
 use super::questions::Question;
 use super::retrieval::{RetrievalBudget, RetrievalHost};
 use super::view::RepositoryView;
@@ -49,7 +49,24 @@ pub struct QualificationInputs<'a> {
     pub brief: Option<&'a ReviewBrief>,
     pub templates: &'a QuestionTemplateBundle,
     pub prompts: &'a ReviewPromptBundleV2,
-    pub routes: &'a ReviewRoutesV2,
+    pub route: QualifiedRoute<'a>,
+}
+
+/// The route the runs should have used: provider routes, or an agent
+/// route.
+#[derive(Clone, Copy)]
+pub enum QualifiedRoute<'a> {
+    Direct(&'a ReviewRoutesV2),
+    Agent(&'a AgentRoute),
+}
+
+impl QualifiedRoute<'_> {
+    fn digest(self) -> String {
+        match self {
+            Self::Direct(routes) => canonical_digest(routes),
+            Self::Agent(route) => canonical_digest(route),
+        }
+    }
 }
 
 /// One recorded review and the name it is reported under (its path).
@@ -238,7 +255,7 @@ fn qualify_run(
         GateResult::new(Gate::PatchChecks, spend::patch_check_failures(review)),
         GateResult::new(
             Gate::Budget,
-            spend::budget_failures(inputs.routes, inputs.brief, review),
+            spend::budget_failures(inputs.route, inputs.brief, review),
         ),
     ];
     RunQualification {
@@ -277,7 +294,7 @@ fn binding_failures(
             "the review used another prompt bundle",
         ),
         (
-            review.routes_digest == canonical_digest(inputs.routes),
+            review.routes_digest == inputs.route.digest(),
             "the review ran with other routes",
         ),
         (

@@ -9,9 +9,9 @@ mod scripted;
 
 use auditor_review::{
     qualify_reviews, usefulness_sheet, EngineeringReview, Gate, ItemKind, Novelty,
-    ProviderProtocol, QualificationInputs, QuestionKind, RecordedReview, ReviewBrief,
-    ReviewQualification, ReviewRoutesV2, ScoreCheck, StabilityPolicy, UsefulnessScores,
-    UsefulnessSheet, UsefulnessStatus,
+    ProviderProtocol, QualificationInputs, QualifiedRoute, QuestionKind, RecordedReview,
+    ReviewBrief, ReviewQualification, ReviewRoutesV2, ScoreCheck, StabilityPolicy,
+    UsefulnessScores, UsefulnessSheet, UsefulnessStatus,
 };
 use fixture::{Fixture, PYTHON_APP};
 use scripted::{
@@ -58,7 +58,7 @@ fn qualify_with_bar(
             brief: Some(&brief),
             templates: &templates,
             prompts: &prompts,
-            routes,
+            route: QualifiedRoute::Direct(routes),
         },
         &runs,
         StabilityPolicy::default(),

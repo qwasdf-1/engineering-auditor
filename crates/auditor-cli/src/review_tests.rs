@@ -341,6 +341,24 @@ fn review_qualify_fails_an_unanswered_run_offline_and_rubric_lists_no_items() {
     ]))
     .unwrap_err();
     assert!(error.contains("requires --repo-root"), "{error}");
+    let error = super::review_command::run_review(&strings(&[
+        "qualify",
+        "--report",
+        "a.json",
+        "--review",
+        "b.json",
+        "--repo-root",
+        ".",
+        "--routes",
+        routes_path.to_str().unwrap(),
+        "--agent-route",
+        routes_path.to_str().unwrap(),
+    ]))
+    .unwrap_err();
+    assert!(
+        error.contains("requires --routes or --agent-route"),
+        "{error}"
+    );
     std::fs::remove_dir_all(&root).unwrap();
     std::fs::remove_dir_all(&scratch).unwrap();
 }

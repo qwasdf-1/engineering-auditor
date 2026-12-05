@@ -255,8 +255,10 @@ def qualify_repository(corpus: dict, route_set: str, auditor: Path, out: Path) -
 
 def qualify_command(corpus: dict, route_set: str, auditor: Path, out: Path, runs: list) -> list:
     """`auditor review qualify` over the recorded runs in `out`."""
+    routes = corpus["route_sets"][route_set]
+    flag = "--agent-route" if routes.get("kind") == "agent_route" else "--routes"
     command = [auditor, "review", "qualify", "--report", out / "audit.json",
-               "--routes", REPO_ROOT / corpus["route_sets"][route_set]["path"],
+               flag, REPO_ROOT / routes["path"],
                "--brief", REPO_ROOT / corpus["bindings"]["brief"]["path"],
                "--min-overlap", corpus["stability"]["min_overlap"],
                "--output", out / f"qualification-{route_set}.json"]

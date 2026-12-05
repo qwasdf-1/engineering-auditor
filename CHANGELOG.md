@@ -171,6 +171,11 @@
   scores defects as their own `defect` items, counted apart (`defects`,
   `defects_correct`), and `review qualify --min-defect-correctness` holds
   them to a share that must be real.
+- `review qualify --agent-route` qualifies runs recorded over an agent
+  route: the binding gate checks the agent route's digest, and the budget
+  gate holds every call to the route's runtime and model. A corpus route
+  set marked `"kind": "agent_route"` is qualified that way; the corpus adds
+  `opencode_deepseek`, DeepSeek V4.1 Flash free in OpenCode.
 
 ### Changed
 

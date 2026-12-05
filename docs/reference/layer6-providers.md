@@ -203,7 +203,8 @@ is not counted. The record has one call per session, with the runtime's
 reported usage, target `claude_code` or `opencode` and the route's model,
 and a finish reason (`answered`, `ended`, `spent`, `timed_out`, `silent`,
 `foreign_tool`, or `failed`). Hosted-review consent is required as for any
-hosted route.
+hosted route. `review qualify --agent-route` checks such runs against
+their agent route ([evaluation](./layer6-evaluation.md)).
 
 ## Retention And Failure Boundary
 

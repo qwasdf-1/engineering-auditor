@@ -4,13 +4,14 @@
 //! review records; `review qualify` also reads the checkout the map was
 //! verified against, to rebuild the source each question was shown.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use auditor_report::parse_repository_map_reference;
 use auditor_review::{
-    load_repository_map, qualify_reviews, usefulness_sheet, EngineeringReview, HistoryDigest,
-    QualificationInputs, QuestionTemplateBundle, RecordedReview, RepositoryView, ReviewBrief,
-    ReviewPromptBundleV2, ReviewRoutesV2, StabilityPolicy, UsefulnessSheet,
+    load_repository_map, qualify_reviews, usefulness_sheet, AgentRoute, EngineeringReview,
+    HistoryDigest, QualificationInputs, QualifiedRoute, QuestionTemplateBundle, RecordedReview,
+    RepositoryView, ReviewBrief, ReviewPromptBundleV2, ReviewRoutesV2, StabilityPolicy,
+    UsefulnessSheet,
 };
 use serde_json::Value;
 
@@ -24,6 +25,7 @@ struct QualifyOptions {
     repo_root: Option<PathBuf>,
     reviews: Vec<PathBuf>,
     routes: Option<PathBuf>,
+    agent_route: Option<PathBuf>,
     brief: Option<PathBuf>,
     history: Option<PathBuf>,
     scores: Vec<PathBuf>,
@@ -32,30 +34,69 @@ struct QualifyOptions {
     output: Option<PathBuf>,
 }
 
+impl QualifyOptions {
+    fn parse(args: &[String]) -> Result<Self, String> {
+        let mut options = Self::default();
+        consume_arguments(args, |argument, cursor| {
+            let mut path = || cursor.required(argument).map(PathBuf::from);
+            match argument {
+                "--report" => options.report = Some(path()?),
+                "--repo-root" => options.repo_root = Some(path()?),
+                "--review" => options.reviews.push(path()?),
+                "--routes" => options.routes = Some(path()?),
+                "--agent-route" => options.agent_route = Some(path()?),
+                "--brief" => options.brief = Some(path()?),
+                "--history" => options.history = Some(path()?),
+                "--scores" => options.scores.push(path()?),
+                "--output" => options.output = Some(path()?),
+                "--min-overlap" => {
+                    options.min_overlap = Some(share(argument, cursor.required(argument)?)?);
+                }
+                "--min-defect-correctness" => {
+                    options.min_defect_correctness =
+                        Some(share(argument, cursor.required(argument)?)?);
+                }
+                other => return Err(format!("unknown review qualify argument `{other}`")),
+            }
+            Ok(())
+        })?;
+        Ok(options)
+    }
+}
+
+/// The route the runs used: provider routes or an agent route.
+enum RouteFile {
+    Direct(ReviewRoutesV2),
+    Agent(AgentRoute),
+}
+
+impl RouteFile {
+    fn parse(routes: Option<&Path>, agent_route: Option<&Path>) -> Result<Self, String> {
+        match (routes, agent_route) {
+            (Some(path), None) => {
+                parse_file(path, "provider routes", ReviewRoutesV2::parse).map(Self::Direct)
+            }
+            (None, Some(path)) => {
+                parse_file(path, "agent route", AgentRoute::parse).map(Self::Agent)
+            }
+            _ => Err(
+                "review qualify requires --routes or --agent-route, the route the runs used"
+                    .to_string(),
+            ),
+        }
+    }
+
+    fn qualified(&self) -> QualifiedRoute<'_> {
+        match self {
+            Self::Direct(routes) => QualifiedRoute::Direct(routes),
+            Self::Agent(route) => QualifiedRoute::Agent(route),
+        }
+    }
+}
+
 /// Exits 1 with the result on stdout when a gate fails.
 pub(crate) fn run_qualify(args: &[String]) -> Result<String, String> {
-    let mut options = QualifyOptions::default();
-    consume_arguments(args, |argument, cursor| {
-        let mut path = || cursor.required(argument).map(PathBuf::from);
-        match argument {
-            "--report" => options.report = Some(path()?),
-            "--repo-root" => options.repo_root = Some(path()?),
-            "--review" => options.reviews.push(path()?),
-            "--routes" => options.routes = Some(path()?),
-            "--brief" => options.brief = Some(path()?),
-            "--history" => options.history = Some(path()?),
-            "--scores" => options.scores.push(path()?),
-            "--output" => options.output = Some(path()?),
-            "--min-overlap" => {
-                options.min_overlap = Some(share(argument, cursor.required(argument)?)?);
-            }
-            "--min-defect-correctness" => {
-                options.min_defect_correctness = Some(share(argument, cursor.required(argument)?)?);
-            }
-            other => return Err(format!("unknown review qualify argument `{other}`")),
-        }
-        Ok(())
-    })?;
+    let options = QualifyOptions::parse(args)?;
     let report_path = options.report.ok_or("review qualify requires --report")?;
     if options.reviews.is_empty() {
         return Err("review qualify requires --review, once per run".to_string());
@@ -63,11 +104,7 @@ pub(crate) fn run_qualify(args: &[String]) -> Result<String, String> {
     let repo_root = options
         .repo_root
         .ok_or("review qualify requires --repo-root, the checkout the report was scanned from")?;
-    let routes = parse_file(
-        &options.routes.ok_or("review qualify requires --routes")?,
-        "provider routes",
-        ReviewRoutesV2::parse,
-    )?;
+    let route = RouteFile::parse(options.routes.as_deref(), options.agent_route.as_deref())?;
     let brief = options
         .brief
         .map(|path| parse_file(&path, "review brief", ReviewBrief::parse))
@@ -118,7 +155,7 @@ pub(crate) fn run_qualify(args: &[String]) -> Result<String, String> {
             brief: brief.as_ref(),
             templates: &QuestionTemplateBundle::checked_in()?,
             prompts: &ReviewPromptBundleV2::parse(PROMPT_BUNDLE)?,
-            routes: &routes,
+            route: route.qualified(),
         },
         &runs,
         policy,

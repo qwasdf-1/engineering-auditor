@@ -15,10 +15,11 @@ use std::thread;
 use std::time::Duration;
 
 use auditor_review::{
-    run_engineering_review, AgentBudget, AgentEvents, AgentLaunch, AgentRoute, AgentRuntime,
-    AgentRuntimeKind, AgentSession, EngineeringReview, HostedConsent, QuestionKind, QuestionStatus,
-    RecommendationChecker, ReviewRoute, ReviewSetup, AGENT_ROUTE_SCHEMA_VERSION,
-    DEFAULT_PATCH_CHECKS,
+    qualify_reviews, run_engineering_review, AgentBudget, AgentEvents, AgentLaunch, AgentRoute,
+    AgentRuntime, AgentRuntimeKind, AgentSession, EngineeringReview, Gate, HostedConsent,
+    QualificationInputs, QualifiedRoute, QuestionKind, QuestionStatus, RecommendationChecker,
+    RecordedReview, ReviewQualification, ReviewRoute, ReviewSetup, StabilityPolicy,
+    AGENT_ROUTE_SCHEMA_VERSION, DEFAULT_PATCH_CHECKS,
 };
 use fixture::{Fixture, PYTHON_APP};
 use scripted::{good_answer, prompts, status, templates, Asked, Step};
@@ -280,6 +281,77 @@ fn an_agent_session_per_question_answers_every_question_over_ea_s_tools() {
     assert_eq!(
         serde_json::from_str::<EngineeringReview>(&text).unwrap(),
         review
+    );
+}
+
+/// Qualifies the runs against `route`, with no brief, as they ran.
+fn qualify(
+    fixture: &Fixture,
+    route: &AgentRoute,
+    reviews: &[EngineeringReview],
+) -> ReviewQualification {
+    let (templates, prompts) = (templates(), prompts());
+    let view = fixture.view();
+    let runs = reviews
+        .iter()
+        .enumerate()
+        .map(|(index, review)| RecordedReview {
+            label: format!("run-{index}"),
+            review: review.clone(),
+        })
+        .collect::<Vec<_>>();
+    qualify_reviews(
+        &QualificationInputs {
+            view: &view,
+            repo_root: &fixture.repo,
+            brief: None,
+            templates: &templates,
+            prompts: &prompts,
+            route: QualifiedRoute::Agent(route),
+        },
+        &runs,
+        StabilityPolicy::default(),
+        &[],
+        None,
+    )
+    .unwrap()
+}
+
+fn failed_gates(qualification: &ReviewQualification) -> Vec<Gate> {
+    qualification.runs[0]
+        .gates
+        .iter()
+        .filter(|gate| !gate.passed)
+        .map(|gate| gate.gate)
+        .collect()
+}
+
+#[test]
+fn agent_route_runs_qualify_against_their_agent_route() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let route = agent_route(16, 30);
+    let review = || {
+        agent_review(&fixture, &route, Arc::new(reviewer), true)
+            .0
+            .unwrap()
+    };
+    let runs = [review(), review()];
+    let qualification = qualify(&fixture, &route, &runs);
+    assert!(qualification.passed, "{qualification:#?}");
+
+    // Another agent route is not the one the runs used.
+    let other = agent_route(17, 30);
+    assert_eq!(
+        failed_gates(&qualify(&fixture, &other, &runs)),
+        [Gate::Binding]
+    );
+
+    // A call to another model is not the route's.
+    let mut elsewhere = runs.clone();
+    elsewhere[0].calls[0].target.model = "other-model".to_string();
+    assert_eq!(
+        failed_gates(&qualify(&fixture, &route, &elsewhere)),
+        [Gate::Budget]
     );
 }
 

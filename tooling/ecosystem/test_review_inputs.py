@@ -229,6 +229,16 @@ class QualifyTest(unittest.TestCase):
         self.assertIn("1 recorded runs, 2 wanted", two["error"])
         self.assertFalse((self.temp / "cache" / "review-checkouts").exists())
 
+    def test_an_agent_route_set_is_qualified_with_its_agent_route(self):
+        out = self.root / "one"
+        agent = review_inputs.qualify_command(self.corpus, "opencode_deepseek", self.auditor, out, [])
+        direct = review_inputs.qualify_command(self.corpus, "mistral_free", self.auditor, out, [])
+        self.assertEqual(agent[agent.index("--agent-route") + 1].name,
+                         "opencode_deepseek_flash_free_agent_route_v1.json")
+        self.assertNotIn("--routes", agent)
+        self.assertNotIn("--agent-route", direct)
+        self.assertIn("--routes", direct)
+
     def test_a_commit_that_cannot_be_fetched_fails_the_repository(self):
         self.inputs["commit"] = "f" * 40
         for repository in ["one", "two"]:

@@ -104,7 +104,7 @@ impl AgentRoute {
         Err(format!("invalid agent route: {problem}"))
     }
 
-    fn target(&self) -> RouteTarget {
+    pub(crate) fn target(&self) -> RouteTarget {
         RouteTarget {
             provider_id: self.runtime.id().to_string(),
             model: self.model.clone(),

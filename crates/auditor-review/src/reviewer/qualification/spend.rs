@@ -6,13 +6,17 @@
 //! review's patch-check limit; every call must go to a route target. A
 //! request that produced no model output counts against the cost budget
 //! only, and a rate limit with no usage not even that, as the driver
-//! counts it.
+//! counts it. An agent route's runtime enforces its per-question tool-call
+//! and time limits, which the record does not keep per question; its calls
+//! (one per session) must add up, go to the route's runtime and model, and
+//! stay within the retrieval and patch-check limits.
 
 use std::collections::BTreeMap;
 
 use super::super::driver::{CheckRequester, EngineeringReview, Spend};
 use super::super::retrieval::RetrievalBudget;
-use crate::{RetrievalOutcome, ReviewBrief, ReviewRoutesV2, RouteBudget};
+use super::QualifiedRoute;
+use crate::{RetrievalOutcome, ReviewBrief, RouteBudget, RouteTarget};
 
 pub(super) fn patch_check_failures(review: &EngineeringReview) -> Vec<String> {
     let mut failures = Vec::new();
@@ -89,23 +93,55 @@ impl Tally {
 }
 
 pub(super) fn budget_failures(
-    routes: &ReviewRoutesV2,
+    route: QualifiedRoute<'_>,
     brief: Option<&ReviewBrief>,
     review: &EngineeringReview,
 ) -> Vec<String> {
+    let (rules, budgets) = match route {
+        QualifiedRoute::Direct(routes) => (
+            CallRules {
+                targets: routes.single_reviewer.targets.clone(),
+                output_limit: Some(
+                    routes
+                        .question_budget
+                        .max_output_tokens
+                        .min(routes.review_budget.max_output_tokens),
+                ),
+                cost: &|provider_id| {
+                    routes
+                        .provider(provider_id)
+                        .and_then(|provider| provider.estimated_cost_microusd_per_request)
+                        .unwrap_or(0)
+                },
+            },
+            Some((routes.review_budget, routes.question_budget)),
+        ),
+        QualifiedRoute::Agent(route) => (
+            CallRules {
+                targets: vec![route.target()],
+                output_limit: None,
+                cost: &|_| 0,
+            },
+            None,
+        ),
+    };
     let Recount {
         mut failures,
         total,
         spend,
         per_question,
-    } = recount(routes, review);
+    } = recount(&rules, review);
     if spend != review.spend {
         failures.push("the recorded spend does not add up from the calls".to_string());
     }
-    if let Some(over) = total.over(routes.review_budget) {
+    if let Some(over) = budgets.and_then(|(review_budget, _)| total.over(review_budget)) {
         failures.push(format!("the review spent more {over} than its budget"));
     }
-    failures.extend(question_failures(routes, review, per_question));
+    failures.extend(question_failures(
+        budgets.map(|(_, question)| question),
+        review,
+        per_question,
+    ));
     failures.extend(retrieval_failures(brief, review));
     if review.spend.patch_checks > review.max_patch_checks {
         failures.push(format!(
@@ -125,32 +161,37 @@ struct Recount<'r> {
     per_question: BTreeMap<&'r str, Tally>,
 }
 
-fn recount<'r>(routes: &ReviewRoutesV2, review: &'r EngineeringReview) -> Recount<'r> {
+/// What each call is held to: the route's targets, the output-token limit
+/// (an agent session's usage is its whole session's, so it has none), and
+/// each provider's estimated cost a request.
+struct CallRules<'c> {
+    targets: Vec<RouteTarget>,
+    output_limit: Option<usize>,
+    cost: &'c dyn Fn(&str) -> u64,
+}
+
+fn recount<'r>(rules: &CallRules<'_>, review: &'r EngineeringReview) -> Recount<'r> {
     let mut failures = Vec::new();
     let mut total = Tally::default();
     let mut spend = Spend::default();
     let mut per_question = BTreeMap::<&str, Tally>::new();
-    let output_limit = routes
-        .question_budget
-        .max_output_tokens
-        .min(routes.review_budget.max_output_tokens);
     for call in &review.calls {
-        if !routes.single_reviewer.targets.contains(&call.target) {
+        if !rules.targets.contains(&call.target) {
             failures.push(format!(
                 "request {} went to {}/{}, which is not a route target",
                 call.request_id, call.target.provider_id, call.target.model
             ));
         }
-        if call.usage.output_tokens > output_limit {
+        if let Some(limit) = rules
+            .output_limit
+            .filter(|limit| call.usage.output_tokens > *limit)
+        {
             failures.push(format!(
-                "request {} produced {} output tokens, over the limit of {output_limit}",
+                "request {} produced {} output tokens, over the limit of {limit}",
                 call.request_id, call.usage.output_tokens
             ));
         }
-        let cost = routes
-            .provider(&call.target.provider_id)
-            .and_then(|provider| provider.estimated_cost_microusd_per_request)
-            .unwrap_or(0);
+        let cost = (rules.cost)(&call.target.provider_id);
         for tally in [
             &mut total,
             per_question.entry(call.question_id.as_str()).or_default(),
@@ -179,10 +220,11 @@ fn recount<'r>(routes: &ReviewRoutesV2, review: &'r EngineeringReview) -> Recoun
     }
 }
 
-/// Each question's calls against its record and the question budget, and
-/// calls naming a question the review did not ask.
+/// Each question's calls against its record and the question budget (an
+/// agent route's runtime enforces its own), and calls naming a question
+/// the review did not ask.
 fn question_failures(
-    routes: &ReviewRoutesV2,
+    budget: Option<RouteBudget>,
     review: &EngineeringReview,
     mut per_question: BTreeMap<&str, Tally>,
 ) -> Vec<String> {
@@ -196,7 +238,7 @@ fn question_failures(
                 record.requests, tally.sent
             ));
         }
-        if let Some(over) = tally.over(routes.question_budget) {
+        if let Some(over) = budget.and_then(|budget| tally.over(budget)) {
             failures.push(format!("{id} spent more {over} than the question budget"));
         }
     }
