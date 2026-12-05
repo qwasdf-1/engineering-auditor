@@ -8,7 +8,7 @@ use std::collections::hash_map::{Entry, HashMap};
 use std::collections::BTreeSet;
 
 use super::document::{BoundedDocument, Item, Rendered, Row, Section};
-use super::questions::{Question, QuestionKind};
+use super::questions::{Question, QuestionAnswer, QuestionKind};
 use super::retrieval::RetrievalHost;
 use super::view::{severity_rank, source_span, ReportFinding, RepositoryView};
 
@@ -37,14 +37,30 @@ struct Span {
 }
 
 impl RetrievalHost<'_, '_> {
-    /// The source of `question`'s findings, most severe first; none for
-    /// the plan, which builds on the other answers, or for a question whose
-    /// findings have no line.
-    pub(super) fn cited_source(&self, question: &Question) -> Result<Option<Rendered>, String> {
-        if question.kind == QuestionKind::RemediationPlan {
-            return Ok(None);
+    /// The source of `question`'s findings, most severe first; for the
+    /// plan, whose scope is every finding, the source of the findings the
+    /// `earlier` answers' recommendations resolve. None when no such
+    /// finding has a line.
+    pub(super) fn cited_source(
+        &self,
+        question: &Question,
+        earlier: &[&QuestionAnswer],
+    ) -> Result<Option<Rendered>, String> {
+        if question.kind != QuestionKind::RemediationPlan {
+            return self.findings_source(&question.finding_ids, "Source of the cited findings");
         }
-        self.findings_source(&question.finding_ids, "Source of the cited findings")
+        let resolved = earlier
+            .iter()
+            .flat_map(|answer| &answer.recommendations)
+            .flat_map(|recommendation| &recommendation.affected_finding_ids)
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        self.findings_source(
+            &resolved,
+            "Source of the findings earlier recommendations resolve",
+        )
     }
 
     /// The source of the findings among `finding_ids` whose line no span

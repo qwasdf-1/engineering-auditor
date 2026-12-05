@@ -5,6 +5,7 @@
 //! an answer to its kind's shape.
 
 mod answer;
+mod plan;
 mod triggers;
 
 use std::collections::BTreeSet;
@@ -16,7 +17,7 @@ use super::document::{BoundedDocument, Item, Row, Section};
 use super::view::RepositoryView;
 use crate::{ClaimSlot, ContentDigest, ModelProjectionAudit, RecommendationFamily, StableId};
 
-pub use answer::QuestionAnswer;
+pub use answer::{Disposition, HotspotVerdict, QuestionAnswer, SetAside, SubjectVerdict};
 
 pub const QUESTION_TEMPLATE_BUNDLE_SCHEMA_VERSION: u32 = 1;
 /// Bumped when a question's identity fields change.
@@ -34,16 +35,19 @@ pub enum QuestionKind {
     HotspotAssessment,
     SharedRootCause,
     ArchitectureReview,
+    UnreportedDefects,
     RemediationPlan,
 }
 
 impl QuestionKind {
-    /// The order a review asks them in: the plan last, so it can build on
-    /// the other answers.
-    pub const ALL: [Self; 4] = [
+    /// The order a review asks them in: the defect search after the
+    /// questions that point it at files, and the plan last, so it can
+    /// build on the other answers.
+    pub const ALL: [Self; 5] = [
         Self::HotspotAssessment,
         Self::SharedRootCause,
         Self::ArchitectureReview,
+        Self::UnreportedDefects,
         Self::RemediationPlan,
     ];
 
@@ -52,16 +56,32 @@ impl QuestionKind {
             Self::HotspotAssessment => "Hotspot assessment",
             Self::SharedRootCause => "Shared root cause",
             Self::ArchitectureReview => "Architecture review",
+            Self::UnreportedDefects => "Unreported defects",
             Self::RemediationPlan => "Remediation plan",
         }
     }
 
-    /// What the answer's `ranking` must hold.
-    fn ranking_rule(self) -> &'static str {
+    /// Whether the question is built from the answers before it: the
+    /// defect search and the plan.
+    pub fn is_closing(self) -> bool {
+        matches!(self, Self::UnreportedDefects | Self::RemediationPlan)
+    }
+
+    /// What the answer holds beyond claims and recommendations.
+    fn answer_rules(self) -> &'static [&'static str] {
         match self {
-            Self::HotspotAssessment => "every subject ID once, most risky first",
-            Self::RemediationPlan => "every recommendation ID once, in the order to carry them out",
-            Self::SharedRootCause | Self::ArchitectureReview => "empty",
+            Self::HotspotAssessment => {
+                &["verdicts: every subject once, as high, medium, low, or benign risk"]
+            }
+            Self::UnreportedDefects => &[
+                "failure_scenario: on each unreported_defect claim, the inputs or state that make the code fail and the wrong outcome",
+                "none found: an answer with no claims",
+            ],
+            Self::RemediationPlan => &[
+                "ranking: every recommendation ID once, in the order to carry them out",
+                "placement: adopt every earlier recommendation in a step, or set it aside as deferred or dropped with a reason",
+            ],
+            Self::SharedRootCause | Self::ArchitectureReview => &[],
         }
     }
 }
@@ -83,13 +103,14 @@ pub struct QuestionTemplate {
 impl QuestionTemplate {
     fn is_valid(&self) -> bool {
         let plan = self.kind == QuestionKind::RemediationPlan;
+        let defects = self.kind == QuestionKind::UnreportedDefects;
         self.version > 0
             && self.max_questions > 0
             && (self.max_subjects == 0) == plan
-            && (!plan || self.max_questions == 1)
+            && (!(plan || defects) || self.max_questions == 1)
             && !self.question.trim().is_empty()
             && !self.claim_slots.is_empty()
-            && !self.recommendation_families.is_empty()
+            && self.recommendation_families.is_empty() == defects
             && distinct(&self.claim_slots)
             && distinct(&self.recommendation_families)
     }
@@ -144,7 +165,7 @@ impl QuestionTemplateBundle {
         }
         match self.templates.iter().find(|template| !template.is_valid()) {
             Some(template) => Err(format!(
-                "question template {:?} needs a version, one plan or at least one question, subjects unless it is the plan, wording, and distinct slots and families",
+                "question template {:?} needs a version, one plan or defect search or at least one question, subjects unless it is the plan, wording, distinct slots, and distinct families unless it is the defect search, which takes none",
                 template.kind
             )),
             None => Ok(()),
@@ -223,9 +244,17 @@ struct Draft {
 
 impl RepositoryView<'_> {
     /// The questions this repository triggers, in [`QuestionKind::ALL`]
-    /// order. The plan is always asked, last, and depends on every other
-    /// question.
-    pub fn questions(&self, templates: &QuestionTemplateBundle) -> Result<Vec<Question>, String> {
+    /// order, given the `answers` accepted so far. The hotspot, root
+    /// cause, and architecture questions follow from the inputs alone; the
+    /// defect search is asked when their answers name files at high or
+    /// medium risk or a root cause; and the plan is always asked, last,
+    /// depending on every other question. A review asks the fixed
+    /// questions, then calls this again with their answers for the rest.
+    pub fn questions(
+        &self,
+        templates: &QuestionTemplateBundle,
+        answers: &[QuestionAnswer],
+    ) -> Result<Vec<Question>, String> {
         let bundle_digest = templates.digest();
         let mut questions = Vec::new();
         for kind in QuestionKind::ALL {
@@ -235,6 +264,20 @@ impl RepositoryView<'_> {
                 QuestionKind::SharedRootCause => triggers::clusters(self, template.max_questions),
                 QuestionKind::ArchitectureReview => {
                     triggers::structure(self, template.max_subjects)
+                }
+                QuestionKind::UnreportedDefects => {
+                    let answered = questions
+                        .iter()
+                        .filter_map(|question: &Question| {
+                            answers
+                                .iter()
+                                .find(|answer| answer.question_id == question.question_id)
+                                .map(|answer| (question, answer))
+                        })
+                        .collect::<Vec<_>>();
+                    triggers::defects(self, &answered, template.max_subjects)
+                        .into_iter()
+                        .collect()
                 }
                 QuestionKind::RemediationPlan => vec![triggers::plan(self)],
             };
@@ -303,17 +346,15 @@ impl RepositoryView<'_> {
                     .collect(),
             ));
         }
-        items.push(Item::notes(
-            "Answer with",
-            vec![
-                format!("claim slots: {}", names(&template.claim_slots)),
-                format!(
-                    "recommendation families: {}",
-                    names(&template.recommendation_families)
-                ),
-                format!("ranking: {}", template.kind.ranking_rule()),
-            ],
-        ));
+        let mut rules = vec![format!("claim slots: {}", names(&template.claim_slots))];
+        if !template.recommendation_families.is_empty() {
+            rules.push(format!(
+                "recommendation families: {}",
+                names(&template.recommendation_families)
+            ));
+        }
+        rules.extend(template.kind.answer_rules().iter().map(ToString::to_string));
+        items.push(Item::notes("Answer with", rules));
         let rendered = BoundedDocument::new(
             format!("Question: {}", template.kind.title()),
             vec![Section::new(question_id.as_str(), items)],

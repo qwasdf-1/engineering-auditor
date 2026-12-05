@@ -94,7 +94,21 @@
     },
     "materiality": { "enum": ["low", "medium", "high"] },
     "materiality_basis": { "type": "string", "minLength": 1 },
-    "confidence": { "enum": ["low", "medium", "high"] }
+    "confidence": { "enum": ["low", "medium", "high"] },
+    "adopted_recommendation_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^contextual-recommendation:[0-9a-f]{64}$" },
+      "description": "On a plan step only: the earlier answers' recommendations it carries out. Absent elsewhere, so other recommendations' IDs are unchanged."
+    },
+    "resolved_defect_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^engineering-claim:[0-9a-f]{64}$" },
+      "description": "On a plan step only: the earlier unreported_defect claims it fixes. Such a step carries no patch."
+    }
   },
   "$defs": {
     "evidence_id": {

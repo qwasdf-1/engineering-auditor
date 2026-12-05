@@ -39,7 +39,7 @@ fn a_scripted_review_answers_every_question_on_each_protocol() {
         } = run(&fixture, &routes, Box::new(reviewer), None);
         assert_eq!(
             status(&review),
-            [QuestionStatus::Answered; 4],
+            [QuestionStatus::Answered; 6],
             "{protocol:?}: {:#?}",
             review.questions
         );
@@ -49,7 +49,14 @@ fn a_scripted_review_answers_every_question_on_each_protocol() {
                 .iter()
                 .map(|question| question.kind)
                 .collect::<Vec<_>>(),
-            QuestionKind::ALL
+            [
+                QuestionKind::HotspotAssessment,
+                QuestionKind::HotspotAssessment,
+                QuestionKind::SharedRootCause,
+                QuestionKind::ArchitectureReview,
+                QuestionKind::UnreportedDefects,
+                QuestionKind::RemediationPlan,
+            ]
         );
         assert!(review
             .questions
@@ -60,26 +67,37 @@ fn a_scripted_review_answers_every_question_on_each_protocol() {
                     .target
                     .as_ref()
                     .is_some_and(|target| target.provider_id == "fake")));
-        assert_eq!((review.calls.len(), review.spend.requests), (8, 8));
-        assert_eq!(review.spend.input_tokens, 8000);
-        assert_eq!(transcript.events().len(), 8);
-        assert_eq!(review.retrieval.len(), 8);
+        assert_eq!((review.calls.len(), review.spend.requests), (12, 12));
+        assert_eq!(review.spend.input_tokens, 12000);
+        assert_eq!(transcript.events().len(), 12);
+        assert_eq!(review.retrieval.len(), 12);
         assert!(review.stopped.is_none());
 
-        // The plan rests on a claim from an earlier answer.
-        let plan = review.questions[3].answer.as_ref().unwrap();
+        // The plan rests on a claim from an earlier answer, adopts the
+        // earlier recommendations, and fixes the defect found.
+        let plan = review.questions[5].answer.as_ref().unwrap();
         let earlier = review
             .answered()
-            .take(3)
+            .take(5)
             .flat_map(|answer| answer.claims.iter().map(|claim| claim.claim_id.clone()))
             .collect::<Vec<_>>();
         assert!(plan.recommendations[0]
             .premise_claim_ids
             .iter()
             .any(|premise| earlier.contains(premise)));
+        let defect = review.questions[4].answer.as_ref().unwrap().claims[0]
+            .claim_id
+            .clone();
+        assert!(!plan.recommendations[1]
+            .adopted_recommendation_ids
+            .is_empty());
+        assert_eq!(plan.recommendations[2].resolved_defect_ids, [defect]);
         assert_eq!(
             plan.ranking,
-            [plan.recommendations[0].recommendation_id.as_str()]
+            plan.recommendations
+                .iter()
+                .map(|step| step.recommendation_id.as_str().to_string())
+                .collect::<Vec<_>>()
         );
 
         // Each conversation opens with the pack, the brief, and the question,
@@ -87,7 +105,7 @@ fn a_scripted_review_answers_every_question_on_each_protocol() {
         let second = bodies[1].1.to_string();
         assert!(second.contains("Repository orientation") && second.contains("Operator brief"));
         assert!(second.contains("(evidence: "), "{protocol:?}");
-        let plan_request = bodies[7].1.to_string();
+        let plan_request = bodies[11].1.to_string();
         assert!(plan_request.contains("Earlier answers"));
 
         let text = serde_json::to_string(&review).unwrap();
@@ -118,7 +136,7 @@ fn a_held_item_without_a_ref_is_dropped_and_a_broken_held_item_is_named() {
         }
         (QuestionKind::HotspotAssessment, 4) => Reply::Calls(vec![(
             "answer_question",
-            json!({"revise": true, "ranking": good_answer(step)["ranking"]}),
+            json!({"revise": true, "verdicts": good_answer(step)["verdicts"]}),
         )]),
         (QuestionKind::HotspotAssessment, 5) => Reply::Calls(vec![(
             "answer_question",
@@ -175,13 +193,13 @@ fn a_rejected_answer_is_held_and_a_revision_sends_only_what_changes() {
     assert!(hotspots.rejected_answers[0].contains("cites unknown evidence"));
     let rejection = bodies[2].1.to_string();
     assert!(rejection.contains("Answer rejected") && rejection.contains("is held"));
-    // The held answer kept every claim and the ranking the revision did
+    // The held answer kept every claim and the verdicts the revision did
     // not touch, and dropped the claim it removed.
     let subjects = hotspots.subject_ids.len();
     let answer = hotspots.answer.as_ref().unwrap();
     assert_eq!(answer.claims.len(), subjects);
-    assert_eq!(answer.ranking.len(), subjects);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(answer.verdicts.len(), subjects);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
 }
 
 #[test]
@@ -211,7 +229,7 @@ fn a_claim_s_wrong_import_fact_is_rejected_with_the_map_s_edges() {
         _ => reviewer(step),
     });
     let Run { review, .. } = run(&fixture, &routes, script, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     let hotspots = &review.questions[0];
     assert_eq!(hotspots.requests, 3);
     assert_eq!(hotspots.rejected_answers.len(), 1);
@@ -271,7 +289,7 @@ fn a_claim_contradicting_its_citations_is_rejected_until_revised() {
         _ => reviewer(step),
     });
     let Run { review, .. } = run(&fixture, &routes, script, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     let hotspots = &review.questions[0];
     assert_eq!(hotspots.rejected_answers.len(), 1);
     let reason = &hotspots.rejected_answers[0];
@@ -280,7 +298,7 @@ fn a_claim_contradicting_its_citations_is_rejected_until_revised() {
         "{reason}"
     );
     assert!(reason.contains("cite each ID once"), "{reason}");
-    let shared = &review.questions[1];
+    let shared = &review.questions[2];
     assert_eq!(shared.kind, QuestionKind::SharedRootCause);
     assert_eq!(shared.rejected_answers.len(), 1);
     let reason = &shared.rejected_answers[0];
@@ -308,7 +326,7 @@ fn a_question_shows_the_source_its_findings_sit_in() {
     let script: Script =
         Box::new(|step| Reply::Calls(vec![("answer_question", good_answer(step))]));
     let Run { review, bodies, .. } = run(&fixture, &routes, script, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     assert!(review
         .questions
         .iter()
@@ -334,20 +352,34 @@ fn a_question_whose_source_cannot_be_attached_is_unanswered_and_the_review_goes_
     let script: Script =
         Box::new(|step| Reply::Calls(vec![("answer_question", good_answer(step))]));
     let Run { review, .. } = run(&fixture, &routes, script, None);
-    // Every question but the plan cites audit.py, so none of them is sent.
-    let (plan, cited) = review.questions.split_last().unwrap();
-    for question in cited {
+    // The questions citing audit.py are not sent; the review goes on to
+    // the rest: the second hotspot batch, whose files are elsewhere, and
+    // the questions built from the answers.
+    let (unsent, sent): (Vec<_>, Vec<_>) = review
+        .questions
+        .iter()
+        .partition(|question| question.requests == 0);
+    assert_eq!(
+        unsent
+            .iter()
+            .map(|question| question.kind)
+            .collect::<Vec<_>>(),
+        [
+            QuestionKind::HotspotAssessment,
+            QuestionKind::SharedRootCause,
+            QuestionKind::ArchitectureReview
+        ]
+    );
+    for question in unsent {
         assert_eq!(question.status, QuestionStatus::Unanswered);
-        assert_eq!(question.requests, 0);
         let reason = question.reason.as_deref().unwrap_or_default();
         assert!(
             reason.contains("could not be built: `app/core/audit.py` changed since the scan"),
             "{reason}"
         );
     }
-    // The review goes on: the plan, which attaches no source, is still asked.
-    assert_eq!(plan.kind, QuestionKind::RemediationPlan);
-    assert!(plan.requests > 0);
+    assert_eq!(sent[0].status, QuestionStatus::Answered);
+    assert_eq!(sent.last().unwrap().kind, QuestionKind::RemediationPlan);
 }
 
 /// [`PYTHON_APP`] with `audit.py`'s findings in spans too long to attach.
@@ -388,7 +420,7 @@ fn a_finding_inside_a_long_function_brings_the_lines_around_it() {
     let script: Script =
         Box::new(|step| Reply::Calls(vec![("answer_question", good_answer(step))]));
     let Run { review, bodies, .. } = run(&fixture, &routes, script, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     let body = bodies
         .iter()
         .map(|(_, body)| body.to_string())
@@ -471,8 +503,8 @@ fn a_recommendation_on_lines_no_read_has_shown_is_rejected_until_they_are_read()
         _ => Reply::Calls(vec![("answer_question", good_answer(step))]),
     });
     let Run { review, bodies, .. } = run(&fixture, &routes, script, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
-    let shared = &review.questions[1];
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
+    let shared = &review.questions[2];
     assert_eq!(shared.kind, QuestionKind::SharedRootCause);
     assert_eq!(shared.requests, 4);
     assert_eq!(shared.rejected_answers.len(), 1);
@@ -507,7 +539,7 @@ fn the_reviewer_sees_hash_ids_by_alias_and_the_record_keeps_the_ids() {
     let fixture = Fixture::scan(PYTHON_APP);
     let routes = routes(&[("fake", ProviderProtocol::ChatCompletions)], 32, 8);
     let Run { review, bodies, .. } = run(&fixture, &routes, Box::new(reviewer), None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     let shown = bodies
         .iter()
         .map(|(_, body)| body.to_string())
@@ -520,7 +552,7 @@ fn the_reviewer_sees_hash_ids_by_alias_and_the_record_keeps_the_ids() {
         );
     }
     // The plan cited the aliases it was shown; its record holds the IDs.
-    let plan = review.questions[3].answer.as_ref().unwrap();
+    let plan = review.questions[5].answer.as_ref().unwrap();
     let step = &plan.recommendations[0];
     assert!(step.affected_finding_ids[0].starts_with("finding:EA-"));
     assert!(step.premise_claim_ids.len() >= 2);
@@ -543,14 +575,14 @@ fn a_read_repeated_in_a_question_points_at_its_result_instead_of_running_again()
         _ => reviewer(step),
     });
     let Run { review, bodies, .. } = run(&fixture, &routes, script, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     assert!(bodies[2]
         .1
         .to_string()
         .contains("already answered in this conversation"));
     assert_eq!(
         review.retrieval.len(),
-        8,
+        12,
         "two reads a question; the repeats are not run"
     );
 }
@@ -570,15 +602,15 @@ fn a_reply_without_a_tool_call_is_corrected_and_the_question_goes_on() {
         _ => reviewer(step),
     });
     let Run { review, bodies, .. } = run(&fixture, &routes, script, None);
-    let cluster = &review.questions[1];
+    let cluster = &review.questions[2];
     assert_eq!(cluster.status, QuestionStatus::Answered);
     assert_eq!(cluster.requests, 3);
     assert_eq!(
-        review.calls[2].failure,
+        review.calls[4].failure,
         Some(ProviderFailureClass::InvalidOutput)
     );
-    assert!(bodies[3].1.to_string().contains("made no tool call"));
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert!(bodies[5].1.to_string().contains("made no tool call"));
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
 }
 
 #[test]
@@ -591,7 +623,7 @@ fn a_rate_limit_s_retry_after_and_the_provider_s_interval_space_out_requests() {
         _ => reviewer(step),
     });
     let (Run { review, waits, .. }, lines) = logged_run(&fixture, &paced, script);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     // The retry waits the 90 s the provider asked for, not the 15 s
     // backoff; every request after the first then waits out what is left
     // of the interval since the one before.
@@ -617,19 +649,19 @@ fn a_failed_request_is_retried_then_the_next_target_takes_over() {
         Some(ProviderFailureClass::Unavailable)
     );
     assert_eq!((review.calls[1].retry, review.calls[1].failure), (1, None));
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     // The log shows the retry and each question's start and end.
-    assert_eq!(lines[0], "question 1 of 4 (HotspotAssessment) started");
+    assert_eq!(lines[0], "question 1 of 5 (HotspotAssessment) started");
     assert_eq!(
         lines[1],
-        "question 1 of 4: request #1 failed (fake/fake-model: Unavailable: provider error: scripted failure); retry 1 of 10 in 15 s"
+        "question 1 of 5: request #1 failed (fake/fake-model: Unavailable: provider error: scripted failure); retry 1 of 10 in 15 s"
     );
     let first = &review.questions[0];
     assert_eq!(
         lines[2],
-        format!("question 1 of 4 Answered after {} requests", first.requests)
+        format!("question 1 of 5 Answered after {} requests", first.requests)
     );
-    assert_eq!(lines.len(), 9);
+    assert_eq!(lines.len(), 13);
 
     let chain = routes(
         &[
@@ -650,7 +682,7 @@ fn a_failed_request_is_retried_then_the_next_target_takes_over() {
     assert_eq!(
         lines[1],
         format!(
-            "question 1 of 4: down/{} failed for good; up/{} takes over",
+            "question 1 of 5: down/{} failed for good; up/{} takes over",
             down.model, up.model
         )
     );
@@ -662,7 +694,7 @@ fn a_failed_request_is_retried_then_the_next_target_takes_over() {
         .questions
         .iter()
         .all(|question| question.target.as_ref().unwrap().provider_id == "up"));
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
 }
 
 #[test]
@@ -672,8 +704,8 @@ fn a_streamed_chat_review_answers_every_question() {
     routes.providers[0].stream = true;
     routes.validate().unwrap();
     let Run { review, bodies, .. } = run(&fixture, &routes, Box::new(reviewer), None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
-    assert_eq!(review.spend.input_tokens, 8000);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
+    assert_eq!(review.spend.input_tokens, 12000);
     assert!(
         bodies
             .iter()
@@ -706,7 +738,7 @@ fn a_stream_cut_off_before_it_finished_is_retried() {
         _ => reviewer(step),
     });
     let Run { review, .. } = run(&fixture, &routes, script, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     assert_eq!(
         review.calls[0].failure,
         Some(ProviderFailureClass::Transport)
@@ -730,7 +762,7 @@ fn a_provider_out_of_capacity_costs_nothing_against_the_cost_budget() {
         _ => reviewer(step),
     });
     let Run { review, .. } = run(&fixture, &priced, busy, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     assert!(review.calls[..4]
         .iter()
         .all(|call| call.turned_away() && call.failure == Some(ProviderFailureClass::RateLimit)));
@@ -754,7 +786,7 @@ fn an_outage_on_the_last_target_is_waited_out_outside_the_request_budget() {
         _ => reviewer(step),
     });
     let Run { review, .. } = run(&fixture, &tight, outage, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     assert_eq!(
         review.calls[..8]
             .iter()
@@ -784,16 +816,16 @@ fn an_outage_on_the_last_target_is_waited_out_outside_the_request_budget() {
         .stopped
         .as_deref()
         .is_some_and(|reason| reason.starts_with("every route target failed")));
-    assert_eq!(lines.len(), 1 + 2 + 1 + 3);
+    assert_eq!(lines.len(), 1 + 2 + 1 + 4);
     assert!(lines[1].ends_with("retry 1 of 2 in 15 s"), "{}", lines[1]);
-    assert_eq!(lines[3], "question 1 of 4 Unanswered after 3 requests");
+    assert_eq!(lines[3], "question 1 of 5 Unanswered after 3 requests");
     assert!(lines[4..]
         .iter()
         .all(|line| line.ends_with(") not asked: the review stopped")));
 }
 
 /// A review that stops on the root-cause question: every request for it
-/// fails, so the hotspot answer is the only one.
+/// fails, so the hotspot answers are the only ones.
 fn stopped_review(fixture: &Fixture, routes: &auditor_review::ReviewRoutesV2) -> EngineeringReview {
     let down: Script = Box::new(|step| match step.question.kind {
         QuestionKind::SharedRootCause => Reply::Status(503),
@@ -804,6 +836,8 @@ fn stopped_review(fixture: &Fixture, routes: &auditor_review::ReviewRoutesV2) ->
         status(&review),
         [
             QuestionStatus::Answered,
+            QuestionStatus::Answered,
+            QuestionStatus::Unanswered,
             QuestionStatus::Unanswered,
             QuestionStatus::Unanswered,
             QuestionStatus::Unanswered
@@ -817,7 +851,7 @@ fn a_stopped_review_resumes_from_the_question_it_stopped_on() {
     let fixture = Fixture::scan(PYTHON_APP);
     let routes = routes(&[("fake", ProviderProtocol::Messages)], 32, 8);
     let stopped = stopped_review(&fixture, &routes);
-    assert_eq!(stopped.calls.len(), 2 + 11);
+    assert_eq!(stopped.calls.len(), 4 + 11);
 
     let Run { review, bodies, .. } = resumable_run(
         &fixture,
@@ -828,13 +862,13 @@ fn a_stopped_review_resumes_from_the_question_it_stopped_on() {
         None,
     )
     .unwrap();
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     assert_eq!((review.resumed, review.stopped.as_ref()), (1, None));
-    // The kept question is not asked again; the rest take two requests.
-    assert_eq!(review.questions[0], stopped.questions[0]);
-    assert_eq!(bodies.len(), 6);
-    assert_eq!(review.calls[..13], stopped.calls[..]);
-    assert_eq!(review.questions[1].requests, 11 + 2);
+    // The kept questions are not asked again; the rest take two requests.
+    assert_eq!(review.questions[..2], stopped.questions[..2]);
+    assert_eq!(bodies.len(), 8);
+    assert_eq!(review.calls[..15], stopped.calls[..]);
+    assert_eq!(review.questions[2].requests, 11 + 2);
     assert_eq!(review.spend.requests, review.calls.len());
     assert_eq!(
         review.retrieval[..stopped.retrieval.len()],
@@ -877,14 +911,14 @@ fn a_checkpoint_after_each_question_resumes_an_interrupted_run() {
         Some(&keep),
     )
     .unwrap();
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     let checkpoints = checkpoints.into_inner().unwrap();
-    assert_eq!(checkpoints.len(), 3);
+    assert_eq!(checkpoints.len(), 5);
     let second = &checkpoints[1];
     assert_eq!(second.questions.len(), 2);
     assert_eq!(
         second.stopped.as_deref(),
-        Some("the run was interrupted after question 2 of 4")
+        Some("the run was interrupted after question 2 of 5")
     );
 
     let Run {
@@ -900,8 +934,8 @@ fn a_checkpoint_after_each_question_resumes_an_interrupted_run() {
         None,
     )
     .unwrap();
-    assert_eq!(status(&resumed), [QuestionStatus::Answered; 4]);
-    assert_eq!(bodies.len(), 4);
+    assert_eq!(status(&resumed), [QuestionStatus::Answered; 6]);
+    assert_eq!(bodies.len(), 8);
     assert_eq!(resumed.questions[..2], second.questions[..]);
 }
 
@@ -910,7 +944,7 @@ fn spent_budgets_and_failed_routes_leave_questions_unanswered_with_the_reason() 
     let fixture = Fixture::scan(PYTHON_APP);
     let one_request = routes(&[("fake", ProviderProtocol::Messages)], 32, 1);
     let Run { review, .. } = run(&fixture, &one_request, Box::new(reviewer), None);
-    assert_eq!(status(&review), [QuestionStatus::Unanswered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Unanswered; 5]);
     assert!(review
         .questions
         .iter()
@@ -926,6 +960,8 @@ fn spent_budgets_and_failed_routes_leave_questions_unanswered_with_the_reason() 
             QuestionStatus::Answered,
             QuestionStatus::Unanswered,
             QuestionStatus::Unanswered,
+            QuestionStatus::Unanswered,
+            QuestionStatus::Unanswered,
             QuestionStatus::Unanswered
         ]
     );
@@ -934,7 +970,7 @@ fn spent_budgets_and_failed_routes_leave_questions_unanswered_with_the_reason() 
         review.stopped.as_deref(),
         Some("the review's provider budget is spent")
     );
-    assert_eq!(review.questions[3].reason, review.stopped);
+    assert_eq!(review.questions[5].reason, review.stopped);
 
     // A reader that never answers: its last two requests offer only the
     // answer tool, and the reads it asks for then are not run; it repeats
@@ -943,13 +979,13 @@ fn spent_budgets_and_failed_routes_leave_questions_unanswered_with_the_reason() 
     let reads = || Reply::Calls(vec![("findings_in", json!({"scope": "app/store/db.py"}))]);
     let Run { review, bodies, .. } =
         run(&fixture, &four_requests, Box::new(move |_| reads()), None);
-    assert_eq!(status(&review), [QuestionStatus::Unanswered; 4]);
-    assert_eq!(review.retrieval.len(), 4);
+    assert_eq!(status(&review), [QuestionStatus::Unanswered; 5]);
+    assert_eq!(review.retrieval.len(), 5);
     let offered = bodies
         .iter()
         .map(|(_, body)| body["tools"].as_array().map_or(0, Vec::len))
         .collect::<Vec<_>>();
-    assert_eq!(offered.len(), 16);
+    assert_eq!(offered.len(), 20);
     for question in offered.chunks(4) {
         assert!(question[0] > 1 && question[1] > 1, "{offered:?}");
         assert_eq!(question[2..], [1, 1], "{offered:?}");
@@ -957,7 +993,7 @@ fn spent_budgets_and_failed_routes_leave_questions_unanswered_with_the_reason() 
 
     let refused = routes(&[("fake", ProviderProtocol::Messages)], 32, 8);
     let Run { review, .. } = run(&fixture, &refused, Box::new(|_| Reply::Status(403)), None);
-    assert_eq!(status(&review), [QuestionStatus::Unanswered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Unanswered; 5]);
     assert_eq!(review.spend.requests, 1);
     assert!(review
         .stopped
@@ -996,7 +1032,7 @@ fn a_patch_is_checked_when_the_reviewer_asks_and_again_from_the_cache_when_accep
         checked: Mutex::new(Vec::new()),
     };
     let Run { review, bodies, .. } = run(&fixture, &routes, script, Some(&checker));
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     let checked = checker.checked.lock().unwrap();
     assert_eq!(
         checked.len(),
@@ -1015,10 +1051,13 @@ fn a_patch_is_checked_when_the_reviewer_asks_and_again_from_the_cache_when_accep
         [
             CheckRequester::Reviewer,
             CheckRequester::Reviewer,
+            CheckRequester::Host,
             CheckRequester::Host
         ]
     );
-    let cluster = review.questions[1].answer.as_ref().unwrap();
+    // The answer's patch is checked again from the cache, and so is the
+    // plan step that adopts it and keeps the patch.
+    let cluster = review.questions[2].answer.as_ref().unwrap();
     assert_eq!(
         review.patch_checks[2].recommendation_id.as_ref(),
         Some(&cluster.recommendations[0].recommendation_id)
@@ -1050,8 +1089,8 @@ fn a_patch_the_review_cannot_check_is_refused_with_the_answer() {
         _ => reviewer(step),
     });
     let Run { review, .. } = run(&fixture, &routes, script, None);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
-    let cluster = &review.questions[1];
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
+    let cluster = &review.questions[2];
     assert!(
         cluster.rejected_answers[0].contains("carries a patch, but this review checks none"),
         "{:?}",
@@ -1097,4 +1136,39 @@ fn no_request_leaves_without_hosted_consent() {
     .unwrap_err();
     assert!(error.contains("consent"));
     assert!(provider.bodies().is_empty());
+}
+
+#[test]
+fn a_reproduction_without_a_test_command_is_refused() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let routes = routes(&[("fake", ProviderProtocol::Messages)], 32, 8);
+    let script: Script = Box::new(|step| match (step.question.kind, step.turn) {
+        (QuestionKind::UnreportedDefects, 2) => {
+            let mut answer = good_answer(step);
+            answer["claims"][0]["reproduction"] = json!("def test_leak(): ...");
+            Reply::Calls(vec![("answer_question", answer)])
+        }
+        (QuestionKind::UnreportedDefects, 3) => {
+            Reply::Calls(vec![("answer_question", good_answer(step))])
+        }
+        _ => reviewer(step),
+    });
+    let Run { review, bodies, .. } = run(&fixture, &routes, script, None);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
+    let defects = &review.questions[4];
+    assert_eq!(defects.kind, QuestionKind::UnreportedDefects);
+    assert_eq!(defects.rejected_answers.len(), 1);
+    assert!(
+        defects.rejected_answers[0].contains("undeclared properties: reproduction"),
+        "{:?}",
+        defects.rejected_answers
+    );
+    // The tool offers a defect its failure scenario, and no reproduction
+    // without a test command to run it with, so one sent is refused.
+    let asked = bodies
+        .iter()
+        .map(|(_, body)| body.to_string())
+        .find(|body| body.contains("failure_scenario"))
+        .unwrap();
+    assert!(!asked.contains("\"reproduction\""));
 }

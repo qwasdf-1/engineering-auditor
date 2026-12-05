@@ -6,8 +6,11 @@
 //! every question, cite only evidence it was shown and the inputs hold,
 //! not misstate a cited finding, have every patched recommendation
 //! checked, and stay within its budgets; runs on one input must agree on
-//! the top hotspots and plan steps. Usefulness is scored separately, on
-//! [`UsefulnessSheet`]s, and summarized beside the gates.
+//! the hotspot verdicts and plan steps. A run's closing questions are
+//! rebuilt from its own answers, as the review built them. Usefulness is
+//! scored separately, on [`UsefulnessSheet`]s, and summarized beside the
+//! gates; a bar on how many unreported defects are correct can join the
+//! verdict.
 
 mod citations;
 mod resolve;
@@ -31,7 +34,7 @@ pub use rubric::{
     usefulness_sheet, ItemKind, Novelty, ScoreCheck, UsefulnessItem, UsefulnessScores,
     UsefulnessSheet, UsefulnessStatus, UsefulnessSummary, USEFULNESS_SHEET_SCHEMA_VERSION,
 };
-pub use stability::{PairStability, RankingOverlap, StabilityPolicy, StabilityResult};
+pub use stability::{Agreement, PairStability, StabilityPolicy, StabilityResult};
 
 pub const REVIEW_QUALIFICATION_SCHEMA_VERSION: u32 = 1;
 /// Failures one gate lists before counting the rest.
@@ -118,47 +121,75 @@ pub struct ReviewQualification {
     pub stability: StabilityResult,
     /// Present when usefulness sheets were given.
     pub usefulness: Option<UsefulnessSummary>,
-    /// Every run passed every gate, and the runs agree.
+    /// The share of scored unreported defects that must be correct, when
+    /// the verdict includes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_defect_correctness: Option<f64>,
+    /// Every run passed every gate, the runs agree, and the scored defects
+    /// meet the bar when one is set.
     pub passed: bool,
 }
 
-/// Rebuilt once for all runs: what the review showed before any tool.
-struct Expected {
-    pack: OrientationPack,
+/// What one run was shown before any tool: the pack, and the questions the
+/// inputs and the run's own answers build.
+struct Expected<'p> {
+    pack: &'p OrientationPack,
     questions: Vec<Question>,
     /// The evidence IDs of each question's attached source, or why it
     /// cannot be built (which leaves the question unanswered).
     attached: Vec<Result<BTreeSet<String>, String>>,
 }
 
+impl<'p> Expected<'p> {
+    fn new(
+        inputs: &QualificationInputs<'_>,
+        host: &RetrievalHost<'_, '_>,
+        pack: &'p OrientationPack,
+        review: &EngineeringReview,
+    ) -> Result<Self, String> {
+        let answers = review.answered().cloned().collect::<Vec<_>>();
+        let questions = inputs.view.questions(inputs.templates, &answers)?;
+        let attached = questions
+            .iter()
+            .map(|question| {
+                let depended = answers
+                    .iter()
+                    .filter(|answer| question.depends_on.contains(&answer.question_id))
+                    .collect::<Vec<_>>();
+                host.cited_source(question, &depended)
+                    .map(|source| source.map(|source| source.evidence_ids).unwrap_or_default())
+            })
+            .collect();
+        Ok(Self {
+            pack,
+            questions,
+            attached,
+        })
+    }
+}
+
 /// Checks each run, compares the runs, and summarizes the sheets. An
 /// error means the inputs themselves are unusable (the pack or a question
 /// cannot be rebuilt, or a sheet is malformed or for another review);
-/// everything about the runs is a gate result.
+/// everything about the runs is a gate result. `min_defect_correctness`,
+/// when set, needs sheets: at least that share of their scored unreported
+/// defects must be correct.
 pub fn qualify_reviews(
     inputs: &QualificationInputs<'_>,
     runs: &[RecordedReview],
     policy: StabilityPolicy,
     sheets: &[UsefulnessSheet],
+    min_defect_correctness: Option<f64>,
 ) -> Result<ReviewQualification, String> {
     let host = RetrievalHost::new(inputs.view, inputs.repo_root, RetrievalBudget::default())?;
-    let questions = inputs.view.questions(inputs.templates)?;
-    let attached = questions
-        .iter()
-        .map(|question| {
-            host.cited_source(question)
-                .map(|source| source.map(|source| source.evidence_ids).unwrap_or_default())
-        })
-        .collect();
-    let expected = Expected {
-        pack: inputs.view.orientation_pack(inputs.brief)?,
-        questions,
-        attached,
-    };
+    let pack = inputs.view.orientation_pack(inputs.brief)?;
     let runs_checked = runs
         .iter()
-        .map(|run| qualify_run(inputs, &host, &expected, run))
-        .collect::<Vec<_>>();
+        .map(|run| {
+            let expected = Expected::new(inputs, &host, &pack, &run.review)?;
+            Ok(qualify_run(inputs, &host, &expected, run))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let reviews = runs.iter().map(|run| &run.review).collect::<Vec<_>>();
     let stability = stability::compare(&reviews, policy);
     let usefulness = if sheets.is_empty() {
@@ -166,14 +197,22 @@ pub fn qualify_reviews(
     } else {
         Some(rubric::summarize(sheets, &reviews)?)
     };
-    let passed =
-        !runs_checked.is_empty() && runs_checked.iter().all(|run| run.passed) && stability.passed;
+    let defects_hold = min_defect_correctness.is_none_or(|bar| {
+        usefulness
+            .as_ref()
+            .is_some_and(|summary| summary.defects_correct as f64 >= bar * summary.defects as f64)
+    });
+    let passed = !runs_checked.is_empty()
+        && runs_checked.iter().all(|run| run.passed)
+        && stability.passed
+        && defects_hold;
     Ok(ReviewQualification {
         schema_version: REVIEW_QUALIFICATION_SCHEMA_VERSION,
         source_digest: inputs.view.source_digest.clone(),
         runs: runs_checked,
         stability,
         usefulness,
+        min_defect_correctness,
         passed,
     })
 }
@@ -181,7 +220,7 @@ pub fn qualify_reviews(
 fn qualify_run(
     inputs: &QualificationInputs<'_>,
     host: &RetrievalHost<'_, '_>,
-    expected: &Expected,
+    expected: &Expected<'_>,
     run: &RecordedReview,
 ) -> RunQualification {
     let review = &run.review;
@@ -216,7 +255,7 @@ fn qualify_run(
 /// same pack and questions they rebuild to.
 fn binding_failures(
     inputs: &QualificationInputs<'_>,
-    expected: &Expected,
+    expected: &Expected<'_>,
     review: &EngineeringReview,
 ) -> Vec<String> {
     let brief_digest = inputs.brief.map(canonical_digest);

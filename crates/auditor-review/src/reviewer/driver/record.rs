@@ -12,7 +12,7 @@ use crate::{
     RouteTarget, StableId, Usage,
 };
 
-pub const ENGINEERING_REVIEW_SCHEMA_VERSION: u32 = 3;
+pub const ENGINEERING_REVIEW_SCHEMA_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

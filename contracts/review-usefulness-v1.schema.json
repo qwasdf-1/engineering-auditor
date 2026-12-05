@@ -32,8 +32,8 @@
       "properties": {
         "item_id": { "type": "string" },
         "question_id": { "type": "string", "pattern": "^engineering-case:" },
-        "question_kind": { "enum": ["hotspot_assessment", "shared_root_cause", "architecture_review", "remediation_plan"] },
-        "item": { "enum": ["claim", "recommendation"] },
+        "question_kind": { "enum": ["hotspot_assessment", "shared_root_cause", "architecture_review", "unreported_defects", "remediation_plan"] },
+        "item": { "enum": ["claim", "recommendation", "defect"], "description": "defect: an unreported_defect claim, scored on correctness alone and counted apart from the other items." },
         "text": { "type": "string" },
         "evidence_ids": { "type": "array", "items": { "type": "string" } },
         "patch_verdict": { "type": ["string", "null"], "enum": ["verified", "refuted", "unchecked", null] },

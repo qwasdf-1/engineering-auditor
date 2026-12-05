@@ -28,6 +28,8 @@ fn claim(
                 .collect(),
             assumptions: Vec::new(),
             confidence: ClaimConfidence::High,
+            failure_scenario: None,
+            reproduction: None,
         },
     )
     .expect("claim")
@@ -79,6 +81,8 @@ fn claim_without_citation_or_dependency_is_rejected() {
         dependency_claim_ids: Vec::new(),
         assumptions: Vec::new(),
         confidence: ClaimConfidence::Low,
+        failure_scenario: None,
+        reproduction: None,
     };
     assert!(EngineeringClaim::from_draft(case_id(), draft).is_err());
 }

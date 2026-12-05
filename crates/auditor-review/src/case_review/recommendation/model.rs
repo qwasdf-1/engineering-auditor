@@ -51,7 +51,7 @@ pub enum Materiality {
     High,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExpectedBenefit {
     pub description: String,
@@ -63,7 +63,7 @@ pub struct ExpectedBenefit {
     pub evidence_ids: Vec<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecommendationAlternative {
     pub summary: String,
@@ -93,6 +93,13 @@ pub struct RecommendationDraft {
     /// checkable: EA applies it to a scratch copy and re-scans.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub patch: Option<String>,
+    /// Earlier recommendations a plan step adopts, merged when several.
+    /// Absent elsewhere, so other recommendations' IDs are unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub adopted_recommendation_ids: Vec<StableId>,
+    /// Unreported-defect claims a plan step fixes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolved_defect_ids: Vec<StableId>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -110,6 +117,8 @@ impl ContextualRecommendation {
         normalize(&mut draft.scope_ids);
         normalize(&mut draft.premise_claim_ids);
         normalize(&mut draft.affected_finding_ids);
+        normalize(&mut draft.adopted_recommendation_ids);
+        normalize(&mut draft.resolved_defect_ids);
         normalize(&mut draft.preconditions);
         normalize(&mut draft.risks);
         normalize(&mut draft.costs);

@@ -19,8 +19,9 @@ protocol, removed in the v1.6 rebuild (see [Removed](#removed)).
 
 A reviewer for questions that need cross-file and cross-finding judgment:
 which hotspots matter and why, whether findings in one symbol share a
-cause, what structure the modules intend and where it is broken, and in
-what order to fix things. Every claim cites evidence IDs, and every
+cause, what structure the modules intend and where it is broken, what
+defects the scan missed in the code judged risky, and in what order to fix
+things. Every claim cites evidence IDs, and every
 recommendation names the claims it rests on, the findings it resolves, and
 how to verify it. "Unknown" is a valid answer.
 
@@ -84,12 +85,14 @@ Every row cites an evidence ID (`finding:`, `file:`, `symbol:`, `module:`,
 that only a shown row issues. A read repeated within a question returns a
 pointer to its earlier result.
 
-**Budget.** A review has 128 calls and 1 MiB of results; a result is at most
-8 KiB, and one reply's results at most 16 KiB. Each question may take an
-equal share of what the review has left, at most 16 calls, so early
-questions cannot spend what later ones need: a question that uses less
-leaves the rest to the ones after it. A refused call says which limit it
-hit.
+**Budget.** A review has 1.25 MiB of results and 256 calls; a result is at
+most 8 KiB. One reply may batch several calls: they run until their results
+reach 64 KiB, and the calls after are not run and cost nothing. Each
+question may read an equal share of the bytes the review has left, so early
+questions cannot spend what later ones need, and a question that reads less
+leaves the rest to the ones after it. Calls are not shared out: a question
+may make at most 48, a guard against a runaway question. A refused call
+says which limit it hit.
 
 ## Questions
 
@@ -100,13 +103,21 @@ order:
 
 | Kind | Asked | Subjects |
 |---|---|---|
-| `hotspot_assessment` | once | the top production files of each hotspot ranking, up to 8 |
+| `hotspot_assessment` | up to 3, 3 files each | the top production files of each hotspot ranking, up to 8 |
 | `shared_root_cause` | up to 5 | a symbol whose findings come from two or more detectors |
 | `architecture_review` | once, if any | module cycles and structure findings, up to 8 |
+| `unreported_defects` | once, if any | files the hotspot answers judged high or medium risk (high first, up to 6) and symbols a root-cause answer found a shared cause in, up to 10 |
 | `remediation_plan` | always, last | the earlier answers |
 
-A question renders its subjects with evidence IDs. Each question but the
-plan comes with the source its findings sit in, most severe first: the
+The defect search and the plan are built from the answers before them, so
+a review learns its full question list only as it goes, and a resumed or
+qualified review rebuilds it from the recorded answers. A hotspot answer
+gives every file a verdict (high, medium, or low risk, or benign); the
+defect search reads the files judged high or medium.
+
+A question renders its subjects with evidence IDs. Each question comes
+with the source its findings sit in, most severe first (for the plan, the
+findings the earlier recommendations resolve): the
 enclosing function or type, or ten lines either side of a finding outside
 one or inside one over 4 KiB, up to 4 KiB a span and 16 KiB a question,
 counting each span's label and IDs. A span over either limit is named, so
@@ -128,9 +139,19 @@ tool, so a reviewer that reads until its budget runs out still answers.
 
 - the claim and recommendation validators, within the question's slots,
   families, and scope: every citation must be an ID the review has shown;
-- the kind's shape: every subject cited, rankings complete, a shared cause
-  explaining two or more findings, a plan of at least one step, every plan
-  step resolving one;
+- the kind's shape: every subject cited; a hotspot verdict for every
+  subject, once; a shared cause explaining two or more findings; an
+  intended structure; defect claims that cite a source span and give a
+  `failure_scenario` (the inputs or state that make the code fail, and the
+  wrong outcome), with no recommendations, though finding none is a valid
+  answer; and a plan of at least one step, ranked, each step resolving
+  findings, earlier `unreported_defect` claims (`resolved_defect_ids`), or
+  both;
+- plan placement: every earlier recommendation placed exactly once, either
+  adopted by a step (`adopted_recommendation_ids`; the step takes the
+  adopted content, joined where it adopts several, and what it sends adds
+  to or overrides it) or set aside as `deferred` or `dropped` with a
+  reason. A step may also be new;
 - seen code: every finding a recommendation resolves that has a line must
   lie in a source span the review has shown, by a read or in a question.
   The rejection names the unread lines and brings their source, which is
@@ -145,8 +166,15 @@ tool, so a reviewer that reads until its budget runs out still answers.
   cited findings measured (the contradictions gate's check, applied while
   the reviewer can still revise);
 - checkable patches: a recommendation may carry a patch only when the
-  review checks patches, the step resolves a finding, and the checks left
-  cover the answer's new patches (a patch already checked costs none).
+  review checks patches, the step resolves a finding and fixes no defect
+  (a re-scan cannot verify a defect the scan never reported), and the
+  checks left cover the answer's new patches (a patch already checked,
+  such as one a plan step adopts, costs none).
+
+A defect claim may also name a `reproduction` (a test that fails until the
+defect is fixed) only when the brief names a test command; otherwise the
+answer tool does not offer the field. The host records it but does not run
+it.
 
 A claim may cite a source span narrowed to lines inside one a read
 returned. A rejected answer goes back with its reasons, naming the
@@ -204,7 +232,7 @@ routes also need `--allow-anonymous-provider`.
 
 ## The Review Record
 
-`contracts/engineering-review-v1.schema.json` binds the review to its
+`contracts/engineering-review-v1.schema.json` (schema version 4) binds the review to its
 inputs by digest (one source digest over the report, map, and history; the
 templates, prompts, routes, and brief) and holds the orientation pack, each
 question with its answer and checks or the reason it has none, the patch

@@ -2,7 +2,7 @@
 //! route's providers. Each reply's tool calls go to the session in order;
 //! the last requests of a question's budget offer only the answer tool.
 
-use super::answer::answer_tool;
+use super::answer_tool::ANSWER_TOOL;
 use super::calls::{Caller, TurnOutcome};
 use super::conversation::{answer_now, correction, FINAL_TURNS};
 use super::session::QuestionSession;
@@ -26,7 +26,12 @@ pub(super) fn converse(
             conversation.history.push(answer_now());
         }
         let tools = if conversation.answering {
-            vec![answer_tool(conversation.question)]
+            conversation
+                .tools
+                .iter()
+                .filter(|tool| tool.name == ANSWER_TOOL)
+                .cloned()
+                .collect()
         } else {
             conversation.tools.clone()
         };

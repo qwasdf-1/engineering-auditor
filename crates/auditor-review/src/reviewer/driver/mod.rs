@@ -16,9 +16,11 @@
 //! before the stop are kept, with the calls, spend, retrieval, aliases,
 //! and patch checks, and the rest are asked again.
 
+mod adopt;
 mod agent;
 mod aliases;
 mod answer;
+mod answer_tool;
 mod calls;
 mod checks;
 mod conversation;
@@ -135,7 +137,7 @@ pub fn run_engineering_review(
 ) -> Result<EngineeringReview, String> {
     let mut caller = Route::new(&setup)?;
     let pack = view.orientation_pack(setup.brief)?;
-    let questions = view.questions(setup.templates)?;
+    let mut questions = Questions::new(view, setup.templates)?;
     let mut host = RetrievalHost::new(
         view,
         setup.repo_root,
@@ -146,25 +148,29 @@ pub fn run_engineering_review(
     let header = Header::new(view, &setup, &pack);
     let (header, kept) = match setup.resume {
         Some(prior) => {
-            let kept = review.resume(prior, &header, &questions, &mut caller, &mut host)?;
+            let kept = review.resume(prior, &header, &mut questions, &mut caller, &mut host)?;
             let resumed = prior.resumed + 1;
             (Header { resumed, ..header }, kept)
         }
         None => (header, 0),
     };
-    for (asked, question) in questions.iter().enumerate().skip(kept) {
+    for asked in kept.. {
+        questions.reach(asked, &review.answers)?;
+        let Some(question) = questions.list.get(asked) else {
+            break;
+        };
+        let total = questions.list.len();
         caller.progress().question_started(
-            (asked + 1, questions.len()),
+            (asked + 1, total),
             question.kind,
             review.stopped.is_some(),
         );
-        host.start_question(questions.len() - asked);
+        host.start_question(questions.left(asked));
         review.ask(question, &mut caller, &mut host);
-        if let Some(checkpoint) = setup.checkpoint.filter(|_| asked + 1 < questions.len()) {
+        if let Some(checkpoint) = setup.checkpoint.filter(|_| asked + 1 < total) {
             let interrupted = format!(
-                "the run was interrupted after question {} of {}",
-                asked + 1,
-                questions.len()
+                "the run was interrupted after question {} of {total}",
+                asked + 1
             );
             let stopped = review.stopped.clone().unwrap_or(interrupted);
             checkpoint(&review.record(&header, &caller, &host, Some(stopped)));
@@ -172,6 +178,59 @@ pub fn run_engineering_review(
     }
     let stopped = review.stopped.clone();
     Ok(review.record(&header, &caller, &host, stopped))
+}
+
+/// The review's questions: the ones the inputs decide, then, once their
+/// answers are in, the closing ones those answers decide (the defect
+/// search and the plan).
+struct Questions<'v, 't> {
+    view: &'v RepositoryView<'v>,
+    templates: &'t QuestionTemplateBundle,
+    list: Vec<Question>,
+    rebuilt: bool,
+}
+
+impl<'v, 't> Questions<'v, 't> {
+    fn new(
+        view: &'v RepositoryView<'v>,
+        templates: &'t QuestionTemplateBundle,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            view,
+            templates,
+            list: view.questions(templates, &[])?,
+            rebuilt: false,
+        })
+    }
+
+    /// Before asking question `index`: at the first closing question,
+    /// rebuilds the list from the answers so far.
+    fn reach(
+        &mut self,
+        index: usize,
+        answers: &[(QuestionKind, QuestionAnswer)],
+    ) -> Result<(), String> {
+        let closing = self
+            .list
+            .iter()
+            .position(|question| question.kind.is_closing())
+            .unwrap_or(self.list.len());
+        if !self.rebuilt && index >= closing {
+            let answers = answers
+                .iter()
+                .map(|(_, answer)| answer.clone())
+                .collect::<Vec<_>>();
+            self.list = self.view.questions(self.templates, &answers)?;
+            self.rebuilt = true;
+        }
+        Ok(())
+    }
+
+    /// Questions left from `index` on, counting a defect search the
+    /// rebuild may add, so the retrieval budget keeps a share for it.
+    fn left(&self, index: usize) -> usize {
+        self.list.len() - index + usize::from(!self.rebuilt)
+    }
 }
 
 /// What a review record says about its inputs and configuration.
@@ -199,6 +258,9 @@ struct Review<'a> {
     checks: PatchChecks<'a>,
     stopped: Option<String>,
     aliases: Aliases,
+    /// Whether the brief names a test command, so a defect claim may carry
+    /// a reproducing test.
+    reproduces: bool,
 }
 
 /// How a question's session ended.
@@ -222,6 +284,9 @@ impl<'a> Review<'a> {
             checks: PatchChecks::new(setup.checker, setup.max_patch_checks),
             stopped: None,
             aliases: Aliases::default(),
+            reproduces: setup
+                .brief
+                .is_some_and(|brief| brief.test_command.is_some()),
         }
     }
 }
@@ -264,7 +329,7 @@ impl Review<'_> {
         &mut self,
         prior: &EngineeringReview,
         header: &Header,
-        questions: &[Question],
+        questions: &mut Questions<'_, '_>,
         caller: &mut Route<'_>,
         host: &mut RetrievalHost<'_, '_>,
     ) -> Result<usize, String> {
@@ -302,12 +367,13 @@ impl Review<'_> {
             .iter()
             .take_while(|record| record.reason.as_ref() != Some(stopped))
             .collect::<Vec<_>>();
-        if kept.len() > questions.len() {
-            return Err(
-                "the review to resume asked more questions than this review has".to_string(),
-            );
-        }
-        for (record, question) in kept.iter().zip(questions) {
+        for (index, record) in kept.iter().enumerate() {
+            questions.reach(index, &self.answers)?;
+            let Some(question) = questions.list.get(index) else {
+                return Err(
+                    "the review to resume asked more questions than this review has".to_string(),
+                );
+            };
             if record.question_id != question.question_id {
                 return Err(format!(
                     "the review to resume asked {} where this review asks {}",
@@ -315,7 +381,13 @@ impl Review<'_> {
                 ));
             }
             self.known.extend(question.evidence_ids.iter().cloned());
-            if let Some(source) = host.cited_source(question)? {
+            let depended = self
+                .answers
+                .iter()
+                .filter(|(_, answer)| question.depends_on.contains(&answer.question_id))
+                .map(|(_, answer)| answer)
+                .collect::<Vec<_>>();
+            if let Some(source) = host.cited_source(question, &depended)? {
                 self.known.extend(source.evidence_ids);
             }
             if let Some(answer) = &record.answer {

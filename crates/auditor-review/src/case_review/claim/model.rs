@@ -34,6 +34,8 @@ pub enum ClaimSlot {
     HotspotRisk,
     IntendedStructure,
     StructuralViolation,
+    /// A defect the scan did not report, found by reading the code.
+    UnreportedDefect,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -75,6 +77,15 @@ pub struct ClaimDraft {
     pub dependency_claim_ids: Vec<StableId>,
     pub assumptions: Vec<String>,
     pub confidence: ClaimConfidence,
+    /// For an unreported defect: the inputs or state that make the code
+    /// fail, and the wrong outcome. Absent on other claims, so their IDs
+    /// are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_scenario: Option<String>,
+    /// For an unreported defect, when the brief names a test command: a
+    /// test that fails while the defect stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reproduction: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

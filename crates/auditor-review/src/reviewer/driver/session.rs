@@ -7,9 +7,8 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use super::answer::{
-    accept, accepted_markdown, answer_tool, earlier_answers, with_refs, ANSWER_TOOL,
-};
+use super::answer::{accept, accepted_markdown, earlier_answers, with_refs};
+use super::answer_tool::{answer_tool, ANSWER_TOOL};
 use super::checks::CHECK_TOOL;
 use super::conversation::{repeated, tool_result, Conversation};
 use super::revision::{addressable, draft_answer, held_summary};
@@ -46,7 +45,7 @@ impl<'q, 'r, 'a, 'v, 'w> QuestionSession<'q, 'r, 'a, 'v, 'w> {
             ),
         };
         let mut tools = host.tool_specs();
-        tools.push(answer_tool(question));
+        tools.push(answer_tool(question, review.reproduces));
         tools.extend(review.checks.tool());
         let conversation = Conversation::new(question, review.aliases.shorten(&user), tools);
         Self {
@@ -207,17 +206,21 @@ fn question_message(
 ) -> Result<String, String> {
     let mut user = format!("{}\n{}", review.cache_scope, question.markdown);
     let mut shown = BTreeSet::new();
-    if let Some(source) = host.cited_source(question)? {
+    let earlier = review
+        .answers
+        .iter()
+        .filter(|(_, answer)| question.depends_on.contains(&answer.question_id))
+        .map(|(kind, answer)| (*kind, answer))
+        .collect::<Vec<_>>();
+    let depended = earlier
+        .iter()
+        .map(|(_, answer)| *answer)
+        .collect::<Vec<_>>();
+    if let Some(source) = host.cited_source(question, &depended)? {
         shown.extend(source.evidence_ids);
         user = format!("{user}\n{}", source.markdown);
     }
-    if question.kind == QuestionKind::RemediationPlan && !review.answers.is_empty() {
-        let earlier = review
-            .answers
-            .iter()
-            .filter(|(_, answer)| question.depends_on.contains(&answer.question_id))
-            .map(|(kind, answer)| (*kind, answer))
-            .collect::<Vec<_>>();
+    if question.kind == QuestionKind::RemediationPlan && !earlier.is_empty() {
         let rendered = earlier_answers(&earlier, &host.view.source_digest)?;
         shown.extend(rendered.evidence_ids);
         user = format!("{user}\n{}", rendered.markdown);

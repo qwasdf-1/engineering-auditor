@@ -8,10 +8,10 @@ mod fixture;
 mod scripted;
 
 use auditor_review::{
-    qualify_reviews, usefulness_sheet, EngineeringReview, Gate, Novelty, ProviderProtocol,
-    QualificationInputs, QuestionKind, RecordedReview, ReviewBrief, ReviewQualification,
-    ReviewRoutesV2, ScoreCheck, StabilityPolicy, UsefulnessScores, UsefulnessSheet,
-    UsefulnessStatus,
+    qualify_reviews, usefulness_sheet, EngineeringReview, Gate, ItemKind, Novelty,
+    ProviderProtocol, QualificationInputs, QuestionKind, RecordedReview, ReviewBrief,
+    ReviewQualification, ReviewRoutesV2, ScoreCheck, StabilityPolicy, UsefulnessScores,
+    UsefulnessSheet, UsefulnessStatus,
 };
 use fixture::{Fixture, PYTHON_APP};
 use scripted::{
@@ -29,6 +29,16 @@ fn qualify(
     routes: &ReviewRoutesV2,
     reviews: &[EngineeringReview],
     sheets: &[UsefulnessSheet],
+) -> Result<ReviewQualification, String> {
+    qualify_with_bar(fixture, routes, reviews, sheets, None)
+}
+
+fn qualify_with_bar(
+    fixture: &Fixture,
+    routes: &ReviewRoutesV2,
+    reviews: &[EngineeringReview],
+    sheets: &[UsefulnessSheet],
+    min_defect_correctness: Option<f64>,
 ) -> Result<ReviewQualification, String> {
     let view = fixture.view();
     let brief = ReviewBrief::general();
@@ -53,6 +63,7 @@ fn qualify(
         &runs,
         StabilityPolicy::default(),
         sheets,
+        min_defect_correctness,
     )
 }
 
@@ -84,7 +95,7 @@ fn two_scripted_runs_pass_every_gate_and_agree() {
     let qualification = qualify(&fixture, &fake_routes(), &reviews, &[]).unwrap();
     assert!(qualification.passed, "{qualification:#?}");
     for run in &qualification.runs {
-        assert_eq!((run.questions, run.answered), (4, 4));
+        assert_eq!((run.questions, run.answered), (6, 6));
         assert_eq!(
             run.gates.iter().map(|gate| gate.gate).collect::<Vec<_>>(),
             [
@@ -224,7 +235,7 @@ fn a_review_resumed_after_an_outage_passes_every_gate() {
     )
     .unwrap()
     .review;
-    assert!(resumed.questions[1].requests > routes.question_budget.max_requests);
+    assert!(resumed.questions[2].requests > routes.question_budget.max_requests);
     let qualification = qualify(&fixture, &routes, &[resumed, good_review(&fixture)], &[]).unwrap();
     assert!(qualification.passed, "{qualification:#?}");
 }
@@ -244,11 +255,19 @@ fn each_recorded_defect_fails_the_gate_that_owns_it() {
     });
     assert_eq!(gates(made_up), [Gate::Citations]);
 
+    // The architecture answer decides no later question, so only coverage
+    // fails; a blanked answer the closing questions were built from would
+    // fail binding too.
     let unanswered = tampered(&good, |value| {
+        value["questions"][3]["answer"] = Value::Null;
+        value["questions"][3]["status"] = json!("unanswered");
+    });
+    assert_eq!(gates(unanswered), [Gate::Coverage]);
+    let rootless = tampered(&good, |value| {
         value["questions"][2]["answer"] = Value::Null;
         value["questions"][2]["status"] = json!("unanswered");
     });
-    assert_eq!(gates(unanswered), [Gate::Coverage]);
+    assert_eq!(gates(rootless), [Gate::Binding, Gate::Coverage]);
 
     let both_ways = tampered(&good, |value| {
         let claim = &mut value["questions"][0]["answer"]["claims"][0];
@@ -258,7 +277,7 @@ fn each_recorded_defect_fails_the_gate_that_owns_it() {
 
     let (finding, key, measured) = measured_value(&fixture, &good);
     let misquote = tampered(&good, |value| {
-        let claim = &mut value["questions"][3]["answer"]["claims"][0];
+        let claim = &mut value["questions"][5]["answer"]["claims"][0];
         claim["supporting_evidence_ids"] = json!([finding]);
         claim["proposition"] = json!(format!("Its {key} is {}.", measured + 7.0));
     });
@@ -279,7 +298,7 @@ fn each_recorded_defect_fails_the_gate_that_owns_it() {
 /// A plan finding the report measured, one of its specific numeric
 /// evidence keys, and the value.
 fn measured_value(fixture: &Fixture, review: &EngineeringReview) -> (String, String, f64) {
-    let plan = review.questions[3].answer.as_ref().unwrap();
+    let plan = review.questions[5].answer.as_ref().unwrap();
     let cited = &plan.claims[0].supporting_evidence_ids[0];
     fixture.report["findings"]
         .as_array()
@@ -346,8 +365,8 @@ fn runs_must_agree_and_one_run_is_not_enough() {
     assert!(!alone.stability.passed && !alone.passed);
 
     let silent = tampered(&good, |value| {
-        value["questions"][3]["answer"] = Value::Null;
-        value["questions"][3]["status"] = json!("unanswered");
+        value["questions"][5]["answer"] = Value::Null;
+        value["questions"][5]["status"] = json!("unanswered");
     });
     let disagreeing = qualify(&fixture, &routes, &[good.clone(), silent], &[]).unwrap();
     assert!(disagreeing
@@ -357,7 +376,7 @@ fn runs_must_agree_and_one_run_is_not_enough() {
         .any(|failure| failure.contains("only one answered")));
 
     let elsewhere = tampered(&good, |value| {
-        for step in value["questions"][3]["answer"]["recommendations"]
+        for step in value["questions"][5]["answer"]["recommendations"]
             .as_array_mut()
             .unwrap()
         {
@@ -471,4 +490,82 @@ fn usefulness_counts_only_corroborated_and_final_scores() {
     let other = tampered(&good, |value| value["stopped"] = json!("elsewhere"));
     let error = qualify(&fixture, &routes, &[other.clone(), other], &[sheet]).unwrap_err();
     assert!(error.contains("not given"), "{error}");
+}
+
+#[test]
+fn defects_are_held_to_their_own_correctness_bar() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let good = good_review(&fixture);
+    let routes = fake_routes();
+    let reviews = [good.clone(), good_review(&fixture)];
+    let blank = usefulness_sheet(&good);
+    let defect = blank
+        .items
+        .iter()
+        .position(|item| item.item == ItemKind::Defect)
+        .expect("the defect search found one");
+    assert!(blank.items[defect].text.contains(" Fails when: "));
+    let scored = |correct: bool| {
+        let mut sheet = blank.clone();
+        let item = &mut sheet.items[defect];
+        item.status = UsefulnessStatus::Final;
+        item.scores = Some(UsefulnessScores {
+            correct,
+            ..scores(Novelty::BeyondReport)
+        });
+        item.scorer = Some("human:operator".to_string());
+        sheet
+    };
+    let bar = |sheets: &[UsefulnessSheet], bar| {
+        qualify_with_bar(&fixture, &routes, &reviews, sheets, bar).unwrap()
+    };
+
+    let real = bar(&[scored(true)], Some(1.0));
+    let summary = real.usefulness.as_ref().unwrap();
+    assert_eq!((summary.defects, summary.defects_correct), (1, 1));
+    assert_eq!(
+        summary.counted, 0,
+        "a defect is not counted as a general item"
+    );
+    assert!(real.passed, "{real:#?}");
+
+    let wrong = bar(&[scored(false)], Some(0.5));
+    assert!(!wrong.passed && wrong.stability.passed);
+    assert!(bar(&[scored(false)], None).passed, "no bar, no defect gate");
+    assert!(!bar(&[], Some(0.5)).passed, "a bar needs scored defects");
+}
+
+#[test]
+fn hotspot_verdicts_must_agree_between_runs() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let good = good_review(&fixture);
+    let routes = fake_routes();
+    // The scripted runs judge each batch's first file high and the rest
+    // low; benign is two steps from high and agrees with low.
+    let judged = |verdict: &str| {
+        tampered(&good, |value| {
+            for verdict_row in value["questions"][0]["answer"]["verdicts"]
+                .as_array_mut()
+                .unwrap()
+            {
+                verdict_row["verdict"] = json!(verdict);
+            }
+        })
+    };
+    let benign = qualify(&fixture, &routes, &[good.clone(), judged("benign")], &[]).unwrap();
+    let hotspots = &benign.stability.pairs[0].hotspots[0];
+    assert_eq!((hotspots.shared, hotspots.compared), (2, 3));
+    assert!(benign.stability.passed, "{:?}", benign.stability.failures);
+    let swapped = tampered(&good, |value| {
+        let verdicts = value["questions"][0]["answer"]["verdicts"]
+            .as_array_mut()
+            .unwrap();
+        verdicts[0]["verdict"] = json!("benign");
+        for row in &mut verdicts[1..] {
+            row["verdict"] = json!("high");
+        }
+    });
+    let disagreeing = qualify(&fixture, &routes, &[good, swapped], &[]).unwrap();
+    assert_eq!(disagreeing.stability.pairs[0].hotspots[0].shared, 0);
+    assert!(!disagreeing.stability.passed);
 }

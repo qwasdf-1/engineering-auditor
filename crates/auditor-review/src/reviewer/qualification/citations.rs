@@ -19,7 +19,7 @@ use crate::RetrievalOutcome;
 
 pub(super) fn citation_failures(
     host: &RetrievalHost<'_, '_>,
-    expected: &Expected,
+    expected: &Expected<'_>,
     review: &EngineeringReview,
 ) -> Vec<String> {
     let view = host.view;

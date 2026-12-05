@@ -16,12 +16,12 @@ use std::time::Duration;
 
 use auditor_review::{
     run_engineering_review, AgentBudget, AgentEvents, AgentLaunch, AgentRoute, AgentRuntime,
-    AgentRuntimeKind, AgentSession, EngineeringReview, HostedConsent, Question, QuestionKind,
-    QuestionStatus, RecommendationChecker, ReviewRoute, ReviewSetup, AGENT_ROUTE_SCHEMA_VERSION,
+    AgentRuntimeKind, AgentSession, EngineeringReview, HostedConsent, QuestionKind, QuestionStatus,
+    RecommendationChecker, ReviewRoute, ReviewSetup, AGENT_ROUTE_SCHEMA_VERSION,
     DEFAULT_PATCH_CHECKS,
 };
 use fixture::{Fixture, PYTHON_APP};
-use scripted::{good_answer, prompts, status, templates, without_ids, Step};
+use scripted::{good_answer, prompts, status, templates, Asked, Step};
 use serde_json::{json, Value};
 
 /// What the fake runtime does on one of its turns.
@@ -44,8 +44,8 @@ struct Seen {
     refused_without_token: bool,
 }
 
-struct FakeRuntime {
-    questions: Vec<Question>,
+struct FakeRuntime<'f> {
+    questions: Asked<'f>,
     script: Script,
     sessions: Arc<Mutex<Vec<Seen>>>,
 }
@@ -58,19 +58,13 @@ impl AgentSession for FakeSession {
     }
 }
 
-impl AgentRuntime for FakeRuntime {
+impl AgentRuntime for FakeRuntime<'_> {
     fn start(
         &self,
         launch: &AgentLaunch<'_>,
         events: AgentEvents,
     ) -> Result<Box<dyn AgentSession>, String> {
-        let shown = without_ids(launch.opening);
-        let question = self
-            .questions
-            .iter()
-            .find(|question| shown.contains(&without_ids(&question.markdown)))
-            .expect("every session asks one known question")
-            .clone();
+        let question = self.questions.find(launch.opening);
         let (url, token, opening) = (
             launch.endpoint.to_string(),
             launch.token.to_string(),
@@ -210,12 +204,13 @@ fn checked_review(
     checker: Option<&dyn RecommendationChecker>,
 ) -> (Result<EngineeringReview, String>, Vec<Seen>) {
     let runtime = FakeRuntime {
-        questions: fixture.view().questions(&templates()).unwrap(),
+        questions: Asked::new(fixture),
         script,
         sessions: Arc::default(),
     };
     let (templates, prompts) = (templates(), prompts());
     let view = fixture.view();
+    let observe = |review: &EngineeringReview| runtime.questions.observe(review);
     let review = run_engineering_review(
         &view,
         ReviewSetup {
@@ -234,7 +229,7 @@ fn checked_review(
             checker,
             max_patch_checks: DEFAULT_PATCH_CHECKS,
             resume: None,
-            checkpoint: None,
+            checkpoint: Some(&observe),
             progress: None,
         },
     );
@@ -250,12 +245,12 @@ fn an_agent_session_per_question_answers_every_question_over_ea_s_tools() {
     let review = review.unwrap();
     assert_eq!(
         status(&review),
-        [QuestionStatus::Answered; 4],
+        [QuestionStatus::Answered; 6],
         "{:#?}",
         review.questions
     );
     assert!(review.stopped.is_none());
-    assert_eq!((review.calls.len(), review.spend.requests), (4, 4));
+    assert_eq!((review.calls.len(), review.spend.requests), (6, 6));
     assert!(review
         .calls
         .iter()
@@ -267,8 +262,8 @@ fn an_agent_session_per_question_answers_every_question_over_ea_s_tools() {
         .questions
         .iter()
         .all(|question| question.target.as_ref().unwrap().provider_id == "claude_code"));
-    assert_eq!(review.retrieval.len(), 8);
-    assert_eq!(sessions.len(), 4);
+    assert_eq!(review.retrieval.len(), 12);
+    assert_eq!(sessions.len(), 6);
     for seen in &sessions {
         assert!(
             seen.refused_without_token,
@@ -303,7 +298,7 @@ fn the_last_tool_calls_take_only_an_answer_and_a_question_past_them_is_unanswere
     });
     let (review, sessions) = agent_review(&fixture, &route, obedient, true);
     let review = review.unwrap();
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     // The third call of five is the one that says to answer.
     assert!(sessions[0].results[2].contains("nearly spent"));
     assert!(!sessions[0].results[1].contains("nearly spent"));
@@ -313,7 +308,7 @@ fn the_last_tool_calls_take_only_an_answer_and_a_question_past_them_is_unanswere
         Arc::new(|_, _| Act::Calls(vec![("read_source", json!({"path": "app/core/audit.py"}))]));
     let (review, sessions) = agent_review(&fixture, &route, reader, true);
     let review = review.unwrap();
-    assert_eq!(status(&review), [QuestionStatus::Unanswered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Unanswered; 5]);
     assert!(review.stopped.is_none());
     assert_eq!(
         review.questions[0].reason.as_deref(),
@@ -331,7 +326,7 @@ fn a_foreign_tool_or_a_silent_runtime_stops_the_review() {
     let foreign: Script = Arc::new(|_, _| Act::Foreign("Bash"));
     let (review, _) = agent_review(&fixture, &route, foreign, true);
     let review = review.unwrap();
-    assert_eq!(status(&review), [QuestionStatus::Unanswered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Unanswered; 5]);
     let stopped = review.stopped.as_deref().unwrap();
     assert!(
         stopped.contains("`Bash`, a tool that is not EA's"),
@@ -383,7 +378,7 @@ fn a_runtime_waiting_on_a_slow_patch_check_is_not_silent() {
     let (review, sessions) = checked_review(&fixture, &route, checking, true, Some(&SlowChecker));
     let review = review.unwrap();
     assert!(review.stopped.is_none(), "{:?}", review.stopped);
-    assert_eq!(status(&review), [QuestionStatus::Answered; 4]);
+    assert_eq!(status(&review), [QuestionStatus::Answered; 6]);
     assert_eq!(review.spend.patch_checks, 1);
     assert!(sessions
         .iter()

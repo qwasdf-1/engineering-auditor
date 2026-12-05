@@ -27,8 +27,8 @@ struct QualifyOptions {
     brief: Option<PathBuf>,
     history: Option<PathBuf>,
     scores: Vec<PathBuf>,
-    top: Option<usize>,
     min_overlap: Option<f64>,
+    min_defect_correctness: Option<f64>,
     output: Option<PathBuf>,
 }
 
@@ -46,26 +46,11 @@ pub(crate) fn run_qualify(args: &[String]) -> Result<String, String> {
             "--history" => options.history = Some(path()?),
             "--scores" => options.scores.push(path()?),
             "--output" => options.output = Some(path()?),
-            "--top" => {
-                let value = cursor.required(argument)?;
-                options.top =
-                    Some(
-                        value.parse().ok().filter(|top| *top > 0).ok_or_else(|| {
-                            format!("--top takes a positive count, not `{value}`")
-                        })?,
-                    );
-            }
             "--min-overlap" => {
-                let value = cursor.required(argument)?;
-                options.min_overlap = Some(
-                    value
-                        .parse()
-                        .ok()
-                        .filter(|share: &f64| (0.0..=1.0).contains(share))
-                        .ok_or_else(|| {
-                            format!("--min-overlap takes a share from 0 to 1, not `{value}`")
-                        })?,
-                );
+                options.min_overlap = Some(share(argument, cursor.required(argument)?)?);
+            }
+            "--min-defect-correctness" => {
+                options.min_defect_correctness = Some(share(argument, cursor.required(argument)?)?);
             }
             other => return Err(format!("unknown review qualify argument `{other}`")),
         }
@@ -116,11 +101,16 @@ pub(crate) fn run_qualify(args: &[String]) -> Result<String, String> {
     if let Some(history) = &history {
         view = view.with_history(history);
     }
-    let defaults = StabilityPolicy::default();
     let policy = StabilityPolicy {
-        top: options.top.unwrap_or(defaults.top),
-        min_overlap: options.min_overlap.unwrap_or(defaults.min_overlap),
+        min_overlap: options
+            .min_overlap
+            .unwrap_or(StabilityPolicy::default().min_overlap),
     };
+    if options.min_defect_correctness.is_some() && sheets.is_empty() {
+        return Err(
+            "--min-defect-correctness needs --scores: the bar is on scored defects".to_string(),
+        );
+    }
     let qualification = qualify_reviews(
         &QualificationInputs {
             view: &view,
@@ -133,6 +123,7 @@ pub(crate) fn run_qualify(args: &[String]) -> Result<String, String> {
         &runs,
         policy,
         &sheets,
+        options.min_defect_correctness,
     )?;
     let passed = qualification.passed;
     let summary = publish(None, &qualification)?;
@@ -167,4 +158,13 @@ pub(crate) fn run_rubric(args: &[String]) -> Result<String, String> {
 
 fn json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, serde_json::Error> {
     serde_json::from_str(text)
+}
+
+/// A share from 0 to 1 given to `argument`.
+fn share(argument: &str, value: &str) -> Result<f64, String> {
+    value
+        .parse()
+        .ok()
+        .filter(|share: &f64| (0.0..=1.0).contains(share))
+        .ok_or_else(|| format!("{argument} takes a share from 0 to 1, not `{value}`"))
 }

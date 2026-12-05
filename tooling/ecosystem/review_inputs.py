@@ -258,7 +258,6 @@ def qualify_command(corpus: dict, route_set: str, auditor: Path, out: Path, runs
     command = [auditor, "review", "qualify", "--report", out / "audit.json",
                "--routes", REPO_ROOT / corpus["route_sets"][route_set]["path"],
                "--brief", REPO_ROOT / corpus["bindings"]["brief"]["path"],
-               "--top", corpus["stability"]["top"],
                "--min-overlap", corpus["stability"]["min_overlap"],
                "--output", out / f"qualification-{route_set}.json"]
     if (out / "history.json").exists():

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://engineering-auditor.dev/contracts/review-qualification-v1.schema.json",
   "title": "Engineering Auditor Review Qualification v1",
-  "description": "The automatic gates over recorded engineering reviews of one repository (`review qualify`), checked offline against the report, map, and history they read: per run binding, coverage, citations, contradictions, patch checks, and budget; across runs, agreement on the top hotspots and plan steps; and, when usefulness sheets are given, their counts.",
+  "description": "The automatic gates over recorded engineering reviews of one repository (`review qualify`), checked offline against the report, map, and history they read: per run binding, coverage, citations, contradictions, patch checks, and budget; across runs, agreement on the hotspot verdicts and the plan steps that resolve findings; and, when usefulness sheets are given, their counts and, when a bar is set, the share of scored unreported defects that are real.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "source_digest", "runs", "stability", "usefulness", "passed"],
@@ -18,10 +18,9 @@
         "policy": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["top", "min_overlap"],
+          "required": ["min_overlap"],
           "properties": {
-            "top": { "type": "integer", "minimum": 1 },
-            "min_overlap": { "type": "number", "minimum": 0, "maximum": 1 }
+            "min_overlap": { "type": "number", "minimum": 0, "maximum": 1, "description": "The share of compared items two runs must agree on." }
           }
         },
         "pairs": { "type": "array", "items": { "$ref": "#/$defs/pair" } },
@@ -30,7 +29,8 @@
       }
     },
     "usefulness": { "oneOf": [{ "$ref": "#/$defs/usefulness" }, { "type": "null" }] },
-    "passed": { "type": "boolean", "description": "Every run passed every gate and the runs agree." }
+    "min_defect_correctness": { "type": "number", "minimum": 0, "maximum": 1, "description": "The share of scored unreported defects that must be real; absent when no bar is set." },
+    "passed": { "type": "boolean", "description": "Every run passed every gate, the runs agree, and the scored defects meet the bar when one is set." }
   },
   "$defs": {
     "gate": {
@@ -56,8 +56,9 @@
         "passed": { "type": "boolean" }
       }
     },
-    "overlap": {
+    "agreement": {
       "type": "object",
+      "description": "What two runs agree on for one question: hotspot subjects given the same verdict, or plan steps that resolve findings with a counterpart in the other run.",
       "additionalProperties": false,
       "required": ["question_id", "shared", "compared"],
       "properties": {
@@ -72,8 +73,8 @@
       "required": ["runs", "hotspots", "plan"],
       "properties": {
         "runs": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2 },
-        "hotspots": { "type": "array", "items": { "$ref": "#/$defs/overlap" } },
-        "plan": { "oneOf": [{ "$ref": "#/$defs/overlap" }, { "type": "null" }] }
+        "hotspots": { "type": "array", "items": { "$ref": "#/$defs/agreement" } },
+        "plan": { "oneOf": [{ "$ref": "#/$defs/agreement" }, { "type": "null" }] }
       }
     },
     "usefulness": {
@@ -82,7 +83,7 @@
       "required": [
         "sheets", "items", "pending", "pre_label", "disputed", "corroborated", "final_scores",
         "counted", "useful", "correct", "specific", "actionable", "adds_detail",
-        "beyond_report", "useful_beyond_report"
+        "beyond_report", "useful_beyond_report", "defects", "defects_correct"
       ],
       "properties": {
         "sheets": { "type": "integer", "minimum": 0 },
@@ -99,7 +100,9 @@
         "actionable": { "type": "integer", "minimum": 0 },
         "adds_detail": { "type": "integer", "minimum": 0 },
         "beyond_report": { "type": "integer", "minimum": 0 },
-        "useful_beyond_report": { "type": "integer", "minimum": 0, "description": "Useful items whose novelty is beyond_report." }
+        "useful_beyond_report": { "type": "integer", "minimum": 0, "description": "Useful items whose novelty is beyond_report." },
+        "defects": { "type": "integer", "minimum": 0, "description": "Corroborated and final defect items, which the counts above leave out." },
+        "defects_correct": { "type": "integer", "minimum": 0, "description": "Those whose defect is real." }
       }
     }
   }

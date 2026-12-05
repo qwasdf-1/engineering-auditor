@@ -159,14 +159,46 @@
   locals and parameters, and inlined temporaries do not hide the copy. It
   reports only functions neither token clone detector already covers.
 
+- A defect search (`unreported_defects`), asked after the other questions
+  and before the plan when an answer gives it something to read: the files
+  the hotspot answers judged high or medium risk (high first, up to 6) and
+  the symbols a root-cause answer found a shared cause in. Each defect is an
+  `unreported_defect` claim citing a source span, with a
+  `failure_scenario`, and a `reproduction` test when the brief names a test
+  command; finding none is a valid answer. A plan step fixes defects by
+  claim ID (`resolved_defect_ids`) and carries no patch, since a re-scan
+  cannot verify a defect the scan never reported. The usefulness sheet
+  scores defects as their own `defect` items, counted apart (`defects`,
+  `defects_correct`), and `review qualify --min-defect-correctness` holds
+  them to a share that must be real.
+
 ### Changed
 
-- A review's retrieval budget is 128 calls and 1 MiB (was 64 and 512 KiB),
-  and each question takes an equal part of what is left, at most 16 calls.
-  Before, only the remediation plan kept a share: on Kimi K3.1 Pro the
-  first three questions of pgcat, zaproxy and lychee spent the rest, and
-  the next four read no source. A resumed review counts only its answered
-  calls, as the run that made them did.
+- A review's retrieval budget is 1.25 MiB and 256 calls (was 512 KiB and
+  64), and each question may read an equal part of the bytes left. Before,
+  only the remediation plan kept a share: on Kimi K3.1 Pro the first three
+  questions of pgcat, zaproxy and lychee spent the rest, and the next four
+  read no source. Calls are no longer shared out, since one reply may batch
+  several reads and bytes are what a question spends: a question may make
+  at most 48, a guard against a runaway question, and a reply's calls run
+  until their results reach 64 KiB (was 16 KiB). A resumed review counts
+  only its answered calls, as the run that made them did.
+- Hotspot questions ask about 3 files each (up to 3 questions, was one
+  question of 8) and give every file a verdict (high, medium, or low risk,
+  or benign) in place of a ranking. Two runs' verdicts on a file agree when
+  they are the same or adjacent, and stability compares the verdicts
+  instead of the top 3 subjects; the stability policy's `top` and
+  `review qualify --top` are gone, and the overlap result is renamed
+  `agreement`. Stability compares only plan steps that resolve findings.
+- The remediation plan places every earlier recommendation exactly once:
+  a step adopts it by ID (`adopted_recommendation_ids`; the step takes its
+  content, joined where it adopts several, and may add to or override it)
+  or the answer sets it aside as deferred or dropped with a reason. Steps
+  may also be new and are all ranked. The plan now comes with the source
+  of the findings the earlier recommendations resolve, up to 16 KiB, and a
+  patch an adopted step keeps is checked from the cache.
+- The engineering review record is schema version 4 (`verdicts`,
+  `set_aside`, and the `unreported_defects` kind).
 - The repository map's edge for a Go import, or a Java wildcard import,
   reaches each file of the package that declares a name the importer uses
   through it, not the package's first file, which took the whole package's

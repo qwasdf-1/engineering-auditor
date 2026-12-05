@@ -40,8 +40,48 @@ pub enum Reply {
 
 pub type Script = Box<dyn Fn(&Step<'_>) -> Reply + Send + Sync>;
 
-pub struct FakeProvider {
-    pub questions: Vec<Question>,
+/// The questions a review asks, as the driver builds them: the ones the
+/// inputs decide, then the closing ones, rebuilt from the answers in each
+/// checkpoint the review passes on.
+pub struct Asked<'f> {
+    fixture: &'f Fixture,
+    questions: Mutex<Vec<Question>>,
+}
+
+impl<'f> Asked<'f> {
+    pub fn new(fixture: &'f Fixture) -> Self {
+        Self {
+            fixture,
+            questions: Mutex::new(fixture.view().questions(&templates(), &[]).unwrap()),
+        }
+    }
+
+    /// Rebuilds the questions from the answers `review` holds so far.
+    pub fn observe(&self, review: &EngineeringReview) {
+        let answers = review.answered().cloned().collect::<Vec<_>>();
+        *self.questions.lock().unwrap() = self
+            .fixture
+            .view()
+            .questions(&templates(), &answers)
+            .unwrap();
+    }
+
+    /// The question a prompt asks, matched without IDs, which the prompt
+    /// names by aliases.
+    pub fn find(&self, prompt: &str) -> Question {
+        let shown = without_ids(prompt);
+        self.questions
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|question| shown.contains(&without_ids(&question.markdown)))
+            .expect("every request asks one known question")
+            .clone()
+    }
+}
+
+pub struct FakeProvider<'f> {
+    pub questions: Asked<'f>,
     pub script: Script,
     pub state: Mutex<FakeState>,
 }
@@ -53,10 +93,10 @@ pub struct FakeState {
     pub waits: Vec<std::time::Duration>,
 }
 
-impl FakeProvider {
-    pub fn new(fixture: &Fixture, script: Script) -> Self {
+impl<'f> FakeProvider<'f> {
+    pub fn new(fixture: &'f Fixture, script: Script) -> Self {
         Self {
-            questions: fixture.view().questions(&templates()).unwrap(),
+            questions: Asked::new(fixture),
             script,
             state: Mutex::new(FakeState::default()),
         }
@@ -71,7 +111,7 @@ impl FakeProvider {
     }
 }
 
-impl Transport for FakeProvider {
+impl Transport for FakeProvider<'_> {
     fn wait(&self, delay: std::time::Duration) {
         self.state.lock().unwrap().waits.push(delay);
     }
@@ -92,13 +132,7 @@ impl Transport for FakeProvider {
         }
         .unwrap()
         .to_string();
-        // The prompt names hash IDs by aliases, so match without IDs.
-        let shown = without_ids(&user);
-        let question = self
-            .questions
-            .iter()
-            .find(|question| shown.contains(&without_ids(&question.markdown)))
-            .expect("every request asks one known question");
+        let question = &self.questions.find(&user);
         let streams = body["stream"] == true;
         let mut state = self.state.lock().unwrap();
         state.bodies.push((request.url.clone(), body));
@@ -324,12 +358,30 @@ pub fn good_answer(step: &Step<'_>) -> Value {
             })
         };
     match question.kind {
+        // Each batch's first file is high risk, so the review searches it
+        // for defects.
         QuestionKind::HotspotAssessment => json!({
             "claims": (0..question.subjects.len())
                 .map(|index| claim(&format!("c{index}"), "hotspot_risk", "actionability", vec![subject(index)]))
                 .collect::<Vec<_>>(),
-            "ranking": question.subjects.iter().map(|subject| subject.id.clone()).collect::<Vec<_>>(),
+            "verdicts": question.subjects.iter().enumerate().map(|(index, subject)| json!({
+                "subject": subject.id,
+                "verdict": if index == 0 { "high" } else { "low" },
+            })).collect::<Vec<_>>(),
         }),
+        QuestionKind::UnreportedDefects => {
+            // A defect cites the source it fails in; without source shown,
+            // the subject, which the check refuses.
+            let cited = if step.user.contains("source-span:") {
+                first_token(step.user, "source-span:")
+            } else {
+                subject(0)
+            };
+            let mut defect = claim("c1", "unreported_defect", "actionability", vec![cited]);
+            defect["failure_scenario"] =
+                json!("An item ID with a quote breaks the query and loads the wrong row.");
+            json!({"claims": [defect]})
+        }
         QuestionKind::SharedRootCause => {
             let findings = question.finding_ids[..2].to_vec();
             json!({
@@ -349,19 +401,44 @@ pub fn good_answer(step: &Step<'_>) -> Value {
                 }))
                 .collect::<Vec<_>>(),
         }),
+        // One new step, one adopting every earlier recommendation, and one
+        // fixing the earlier defect, if any.
         QuestionKind::RemediationPlan => {
             let finding = first_token(step.user, "finding:");
             let mut premises = vec!["c1".to_string()];
             premises.extend(earlier_claim(step.user));
-            json!({
-                "claims": [claim("c1", "required_ordering", "recommendation_premise", vec![finding.clone()])],
-                "recommendations": [recommendation(
-                    "sequenced_remediation",
+            let mut steps = vec![recommendation(
+                "sequenced_remediation",
+                vec![finding.clone()],
+                premises,
+                vec![finding.clone()],
+            )];
+            let earlier = earlier_recommendations(step.user);
+            if !earlier.is_empty() {
+                steps.push(json!({
+                    "ref": "r2",
+                    "adopts": earlier,
+                    "summary": "Carry out the earlier recommendations together.",
+                }));
+            }
+            if let Some(defect) = earlier_defect(step.user) {
+                let mut fix = recommendation(
+                    "narrowed_remediation",
                     vec![finding.clone()],
-                    premises,
-                    vec![finding],
-                )],
-                "ranking": ["r1"],
+                    vec![defect.clone()],
+                    vec![defect],
+                );
+                fix["ref"] = json!("r3");
+                steps.push(fix);
+            }
+            let ranking = steps
+                .iter()
+                .map(|step| step["ref"].clone())
+                .collect::<Vec<_>>();
+            json!({
+                "claims": [claim("c1", "required_ordering", "recommendation_premise", vec![finding])],
+                "recommendations": steps,
+                "ranking": ranking,
             })
         }
     }
@@ -408,6 +485,30 @@ pub fn first_token(text: &str, prefix: &str) -> String {
         .next()
         .unwrap()
         .to_string()
+}
+
+/// The earlier recommendation IDs the plan is shown, in order.
+pub fn earlier_recommendations(user: &str) -> Vec<String> {
+    user.match_indices("recommendation contextual-recommendation:")
+        .map(|(start, _)| {
+            first_token(
+                &user[start + "recommendation ".len()..],
+                "contextual-recommendation:",
+            )
+        })
+        .collect()
+}
+
+/// The claim ID of an earlier unreported defect the plan is shown.
+pub fn earlier_defect(user: &str) -> Option<String> {
+    user.match_indices("claim engineering-claim:")
+        .find(|(start, _)| {
+            user[*start..]
+                .lines()
+                .next()
+                .is_some_and(|row| row.contains("(unreported_defect,"))
+        })
+        .map(|(start, _)| first_token(&user[start + "claim ".len()..], "engineering-claim:"))
 }
 
 /// A claim ID from the earlier answers the plan is shown.
@@ -528,6 +629,15 @@ fn traced_run(
     progress: Option<&dyn Fn(&str)>,
 ) -> Result<Run, String> {
     let provider = FakeProvider::new(fixture, script);
+    if let Some(review) = resume {
+        provider.questions.observe(review);
+    }
+    let observe = |review: &EngineeringReview| {
+        provider.questions.observe(review);
+        if let Some(checkpoint) = checkpoint {
+            checkpoint(review);
+        }
+    };
     let transcript = TranscriptRecorder::enabled();
     let templates = templates();
     let prompts = prompts();
@@ -552,7 +662,7 @@ fn traced_run(
             checker,
             max_patch_checks: DEFAULT_PATCH_CHECKS,
             resume,
-            checkpoint,
+            checkpoint: Some(&observe),
             progress,
         },
     )?;

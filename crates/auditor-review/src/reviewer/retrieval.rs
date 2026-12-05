@@ -24,17 +24,19 @@ pub const RETRIEVAL_TOOL_NAMES: [&str; 7] = [
     "history",
 ];
 
-/// Room for every question of a full review to take its calls.
-const DEFAULT_CALLS: usize = 128;
+/// Room for every question of a full review to take its calls; bytes,
+/// not calls, are what a question's share mostly limits.
+const DEFAULT_CALLS: usize = 256;
 const DEFAULT_RESULT_BYTES: usize = 8 * 1024;
-/// A reply's calls run until their results reach this, so a reply asking
-/// for many reads does not grow every later request by all of them; the
-/// calls after are not run and cost nothing.
-const REPLY_RESULT_BYTES: usize = 16 * 1024;
-/// Every default call at its full result size.
-const DEFAULT_TOTAL_BYTES: usize = DEFAULT_CALLS * DEFAULT_RESULT_BYTES;
-/// The most calls one question may make.
-const QUESTION_CALLS: usize = 16;
+/// A reply's calls run until their results reach this, so a reply can
+/// batch several reads without one reply growing every later request
+/// without bound; the calls after are not run and cost nothing.
+const REPLY_RESULT_BYTES: usize = 64 * 1024;
+/// What a full review reads: about 128 KiB a question.
+const DEFAULT_TOTAL_BYTES: usize = 1280 * 1024;
+/// The most calls one question may make: a guard against a runaway
+/// question, not a share.
+const QUESTION_CALLS: usize = 48;
 /// Below this, a result has no room for more than its heading.
 const MINIMUM_RESULT_BYTES: usize = 512;
 
@@ -350,17 +352,16 @@ impl<'v, 'a> RetrievalHost<'v, 'a> {
     }
 
     /// Starts the next question's share of what the review has left:
-    /// an equal part for each of the `questions_left`, this one included,
-    /// so the first questions cannot spend what the later ones need.
-    /// What a question leaves passes to the ones after it.
+    /// an equal part of the bytes for each of the `questions_left`, this
+    /// one included, so the first questions cannot spend what the later
+    /// ones need, and calls up to the per-question guard. What a question
+    /// leaves passes to the ones after it.
     pub fn start_question(&mut self, questions_left: usize) {
         let questions_left = questions_left.max(1);
         let calls = self.budget.max_calls.saturating_sub(self.calls);
         let bytes = self.budget.max_total_bytes.saturating_sub(self.bytes);
         self.allowance = Allowance {
-            calls: calls
-                .div_ceil(questions_left)
-                .min(self.budget.question_calls()),
+            calls: calls.min(self.budget.question_calls()),
             bytes: bytes.div_ceil(questions_left),
             calls_before: self.calls,
             bytes_before: self.bytes,

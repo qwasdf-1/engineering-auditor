@@ -4,16 +4,24 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Draft, QuestionSubject};
-use crate::reviewer::rankings::{CHURN_DETECTOR, STRUCTURE_DETECTORS};
+use super::{Draft, HotspotVerdict, Question, QuestionAnswer, QuestionKind, QuestionSubject};
+use crate::reviewer::rankings::{ChurnHotspot, CHURN_DETECTOR, STRUCTURE_DETECTORS};
 use crate::reviewer::view::{count, ReportFinding, RepositoryView};
+use crate::{ClaimStatus, EngineeringClaimKind};
 
 /// Findings one cluster question lists; its scope is the ones it lists.
 const CLUSTER_FINDINGS: usize = 16;
 
+/// Files the hotspot questions ask about, across all their batches.
+const HOTSPOT_FILES: usize = 8;
+
+/// Files judged high or medium risk the defect search reads, high first.
+const DEFECT_FILES: usize = 6;
+
 /// The top production files of every hotspot ranking, taken in turn
-/// (first of each, then second of each) until `limit` distinct files.
-pub(super) fn hotspots(view: &RepositoryView<'_>, limit: usize) -> Vec<Draft> {
+/// (first of each, then second of each) until [`HOTSPOT_FILES`] distinct
+/// files, asked about `batch` at a time.
+pub(super) fn hotspots(view: &RepositoryView<'_>, batch: usize) -> Vec<Draft> {
     let churn = view.churn_hotspots();
     let rankings: [Vec<usize>; 5] = [
         churn
@@ -40,15 +48,19 @@ pub(super) fn hotspots(view: &RepositoryView<'_>, limit: usize) -> Vec<Draft> {
     let mut seen = BTreeSet::new();
     for position in 0..depth {
         for file in rankings.iter().filter_map(|ranking| ranking.get(position)) {
-            if chosen.len() < limit && seen.insert(*file) {
+            if chosen.len() < HOTSPOT_FILES && seen.insert(*file) {
                 chosen.push(*file);
             }
         }
     }
-    if chosen.is_empty() {
-        return Vec::new();
-    }
-    let subjects = chosen
+    chosen
+        .chunks(batch.max(1))
+        .map(|files| hotspot_batch(view, &churn, files))
+        .collect()
+}
+
+fn hotspot_batch(view: &RepositoryView<'_>, churn: &[ChurnHotspot], files: &[usize]) -> Draft {
+    let subjects = files
         .iter()
         .map(|file| {
             let mapped = view.file(*file);
@@ -84,16 +96,99 @@ pub(super) fn hotspots(view: &RepositoryView<'_>, limit: usize) -> Vec<Draft> {
             }
         })
         .collect();
-    let finding_ids = chosen
-        .iter()
-        .flat_map(|file| view.findings_in_file(*file))
-        .map(|finding| view.findings[*finding].evidence_id())
-        .collect();
-    vec![Draft {
+    Draft {
         subjects,
-        finding_ids: sorted(finding_ids),
+        finding_ids: file_findings(view, files.iter().copied()),
         ..Draft::default()
-    }]
+    }
+}
+
+/// The finding evidence IDs in `files`, sorted.
+fn file_findings(view: &RepositoryView<'_>, files: impl Iterator<Item = usize>) -> Vec<String> {
+    sorted(
+        files
+            .flat_map(|file| view.findings_in_file(file))
+            .map(|finding| view.findings[*finding].evidence_id())
+            .collect(),
+    )
+}
+
+/// The defect search: the files the hotspot answers judged high, then
+/// medium, risk (at most [`DEFECT_FILES`]), and the symbols whose root
+/// cause question found a cause, up to `limit` subjects; none when no
+/// answer points anywhere.
+pub(super) fn defects(
+    view: &RepositoryView<'_>,
+    answered: &[(&Question, &QuestionAnswer)],
+    limit: usize,
+) -> Option<Draft> {
+    let of_kind = |kind| {
+        answered
+            .iter()
+            .filter(move |(question, _)| question.kind == kind)
+    };
+    // Each subject with the findings it brings into scope.
+    let mut chosen = Vec::<(QuestionSubject, Vec<String>)>::new();
+    for level in [HotspotVerdict::High, HotspotVerdict::Medium] {
+        for (question, answer) in of_kind(QuestionKind::HotspotAssessment) {
+            for verdict in answer
+                .verdicts
+                .iter()
+                .filter(|verdict| verdict.verdict == level)
+            {
+                let subject = question
+                    .subjects
+                    .iter()
+                    .find(|subject| subject.id == verdict.subject);
+                let Some((subject, file)) =
+                    subject.and_then(|subject| Some((subject, view.file_by_id(&subject.id)?)))
+                else {
+                    continue;
+                };
+                if chosen.len() < DEFECT_FILES && chosen.iter().all(|(s, _)| s.id != subject.id) {
+                    let summary = format!("{} ({} risk)", subject.summary, level.name());
+                    chosen.push((
+                        QuestionSubject {
+                            summary,
+                            ..subject.clone()
+                        },
+                        file_findings(view, std::iter::once(file)),
+                    ));
+                }
+            }
+        }
+    }
+    for (question, answer) in of_kind(QuestionKind::SharedRootCause) {
+        let found = answer.claims.iter().any(|claim| {
+            claim.kind == EngineeringClaimKind::RootCause
+                && matches!(
+                    claim.status,
+                    ClaimStatus::Substantiated | ClaimStatus::PartiallySubstantiated
+                )
+        });
+        if let (true, Some(subject)) = (found, question.subjects.first()) {
+            let summary = format!("{} (shared root cause)", subject.summary);
+            chosen.push((
+                QuestionSubject {
+                    summary,
+                    ..subject.clone()
+                },
+                question.finding_ids.clone(),
+            ));
+        }
+    }
+    if chosen.is_empty() {
+        return None;
+    }
+    let omitted = chosen.len().saturating_sub(limit);
+    chosen.truncate(limit);
+    let (subjects, findings): (Vec<_>, Vec<_>) = chosen.into_iter().unzip();
+    Some(Draft {
+        subjects,
+        omitted_subjects: omitted,
+        finding_ids: sorted(findings.concat()),
+        ..Draft::default()
+    })
 }
 
 /// Symbols whose findings come from two or more detectors, those spanning

@@ -26,8 +26,8 @@ qualifies on:
   models refuse API clients once a small quota is spent);
 - `run_plan`: runs per repository (two), the history window, and the
   patch-check settings;
-- `stability`: how many top hotspots and plan steps two runs compare, and
-  the share they must have in common;
+- `stability`: the share of hotspot verdicts and plan steps two runs must
+  agree on;
 - `usefulness.threshold` and `usefulness.beyond_report_threshold`: the
   share of counted items a route must have useful (0.5), and useful and
   beyond the report (0.25), set from the first measured corpus runs (121
@@ -82,7 +82,9 @@ fails. Each run passes six gates:
 - **binding**: the record's schema, source digest, template digest, prompt
   bundle, routes digest, brief digest, and orientation pack are the ones the
   inputs give, and its questions are the ones the view asks again;
-- **coverage**: every question was answered, so an empty run cannot pass;
+- **coverage**: every question was answered, so an empty run cannot pass.
+  The defect search and the plan are rebuilt from the run's own answers,
+  so a run is held to the questions its answers raised;
 - **citations**: each answer passes its question's checks again against the
   evidence the review showed it (the pack, the questions so far and their
   attached source, every retrieval result, the source of lines its
@@ -105,12 +107,16 @@ fails. Each run passes six gates:
   question's provider budget, the output-token limit, the retrieval budget
   (the brief tightens it), and the patch-check limit all hold.
 
-Across runs, **stability** compares each pair: every hotspot question's top
-`top` subjects must overlap by at least `min_overlap`, and so must the two
-plans' steps. A plan step agrees when the other plan has a step resolving
-at least one of the same findings; the share is the steps of both plans
-that agree over all their steps. Order is not compared, and one plan's
-step may be two of the other's. Findings are what two plans share: step
+Across runs, **stability** compares each pair, and each comparison must
+agree on at least `min_overlap` of what it compares. For each hotspot
+question, the two runs' verdicts on each file agree when they are the same
+or next to each other on the scale high, medium, low, benign (high and low
+do not agree). For the plans, a step agrees when the other plan has a step
+resolving at least one of the same findings; the share is the steps of
+both plans that agree over all their steps. Steps that only fix unreported
+defects are left out, since each run's defect search may find different
+defects and they have their own bar (below). Order is not compared, and
+one plan's step may be two of the other's. Findings are what two plans share: step
 IDs are content-derived, and the same work cites scope IDs of different
 forms (a `file:` ID in one run, a `source-span:` in the other). A question
 one run answered and the other did not is a disagreement, and one run
@@ -130,7 +136,9 @@ pairs score 0.69 to 1.0, the 3 failing ones 0.18 or less.
 
 `auditor review rubric --review R` writes an unscored sheet
 (`contracts/review-usefulness-v1.schema.json`): one item per answered claim
-and recommendation, with its text, cited evidence, and patch verdict. A
+and recommendation, with its text, cited evidence, and patch verdict. An
+`unreported_defect` claim is a `defect` item whose text carries its failure
+scenario and, when given, its reproduction. A
 scorer marks each item correct, specific, and actionable, and grades its
 novelty against the report:
 
@@ -145,7 +153,13 @@ novelty against the report:
 
 An item is useful when it is correct, specific, and actionable and does not
 merely restate a finding. The summary counts the useful items, and among
-them the ones that go beyond the report.
+them the ones that go beyond the report. Defect items are counted apart
+(`defects`, and `defects_correct` for the real ones): a defect is held to
+whether it is real, not to the usefulness shares. `review qualify
+--min-defect-correctness S` fails the verdict unless at least that share of
+the counted defects is correct. The bar needs sheets; with sheets that
+count no defect it holds, since finding none is a valid answer. The corpus
+sets no bar yet.
 
 A second model, blind to the first, may pre-label items. A model's score is
 a `pre_label` until a different model agrees (`corroborated`) or a person

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::super::view::source_span;
-use super::{Question, QuestionKind};
+use super::{plan, Question, QuestionKind};
 use crate::{
     validate_claims, validate_recommendations, ClaimSlot, ClaimStatus, ContextualRecommendation,
     EngineeringClaim, EngineeringClaimKind, RecommendationBounds, RecommendationFamily, StableId,
@@ -19,10 +19,72 @@ pub struct QuestionAnswer {
     pub question_id: StableId,
     pub claims: Vec<EngineeringClaim>,
     pub recommendations: Vec<ContextualRecommendation>,
-    /// Subject IDs (hotspots) or recommendation IDs (the plan) in order;
-    /// empty for the other kinds.
+    /// The plan's recommendation IDs in the order to carry them out; empty
+    /// for the other kinds.
     #[serde(default)]
     pub ranking: Vec<String>,
+    /// A hotspot question's verdict on each of its subjects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub verdicts: Vec<SubjectVerdict>,
+    /// The earlier recommendations no plan step adopts, each with why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set_aside: Vec<SetAside>,
+}
+
+/// How much maintenance or defect risk a hotspot carries.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HotspotVerdict {
+    High,
+    Medium,
+    Low,
+    /// The signal is real but harmless: generated code, a stable table, a
+    /// deliberate facade.
+    Benign,
+}
+
+impl HotspotVerdict {
+    pub const ALL: [Self; 4] = [Self::High, Self::Medium, Self::Low, Self::Benign];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::High => "high",
+            Self::Medium => "medium",
+            Self::Low => "low",
+            Self::Benign => "benign",
+        }
+    }
+
+    /// Whether two runs' verdicts agree: the same, or next to each other
+    /// on the scale.
+    pub fn agrees_with(self, other: Self) -> bool {
+        (self as i8 - other as i8).abs() <= 1
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubjectVerdict {
+    pub subject: String,
+    pub verdict: HotspotVerdict,
+}
+
+/// Why the plan takes no step for an earlier recommendation.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Disposition {
+    /// Worth doing, but not now.
+    Deferred,
+    /// Not worth doing.
+    Dropped,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetAside {
+    pub recommendation_id: StableId,
+    pub disposition: Disposition,
+    pub reason: String,
 }
 
 impl QuestionAnswer {
@@ -86,6 +148,14 @@ impl Question {
                 self.question_id.as_str()
             ));
         }
+        // Said before the family check, which would refuse them less
+        // plainly.
+        if self.kind == QuestionKind::UnreportedDefects && !answer.recommendations.is_empty() {
+            return Err(
+                "this question takes no recommendations; the plan fixes the defects it finds"
+                    .to_string(),
+            );
+        }
         let mut known = known_evidence_ids
             .union(&self.evidence_ids)
             .cloned()
@@ -121,7 +191,11 @@ impl Question {
             families: &self.recommendation_families,
         };
         validate_recommendations(&bounds, &known, &premises, &answer.recommendations)?;
-        let errors = self.shape_errors(answer);
+        let depended = earlier
+            .iter()
+            .filter(|earlier| self.depends_on.contains(&earlier.question_id))
+            .collect::<Vec<_>>();
+        let errors = self.shape_errors(answer, &depended);
         if errors.is_empty() {
             Ok(())
         } else {
@@ -129,21 +203,25 @@ impl Question {
         }
     }
 
-    fn shape_errors(&self, answer: &QuestionAnswer) -> Vec<String> {
-        let mut errors = Vec::new();
+    fn shape_errors(&self, answer: &QuestionAnswer, earlier: &[&QuestionAnswer]) -> Vec<String> {
+        let mut errors = defect_field_errors(&answer.claims);
+        if self.kind != QuestionKind::HotspotAssessment && !answer.verdicts.is_empty() {
+            errors.push("this question takes no verdicts; send none".to_string());
+        }
+        if self.kind != QuestionKind::RemediationPlan {
+            errors.extend(ranking_error(&answer.ranking, [], "item"));
+            if !answer.set_aside.is_empty() {
+                errors.push(
+                    "only the plan sets recommendations aside; send no set_aside".to_string(),
+                );
+            }
+        }
         match self.kind {
             QuestionKind::HotspotAssessment => {
                 errors.extend(self.uncited_subjects(&answer.claims));
-                errors.extend(ranking_error(
-                    &answer.ranking,
-                    self.subjects.iter().map(|subject| subject.id.as_str()),
-                    "subject",
-                ));
+                errors.extend(self.verdict_error(&answer.verdicts));
             }
-            QuestionKind::SharedRootCause => {
-                errors.extend(self.root_cause_errors(answer));
-                errors.extend(ranking_error(&answer.ranking, [], "item"));
-            }
+            QuestionKind::SharedRootCause => errors.extend(self.root_cause_errors(answer)),
             QuestionKind::ArchitectureReview => {
                 errors.extend(self.uncited_subjects(&answer.claims));
                 if !answer
@@ -153,27 +231,10 @@ impl Question {
                 {
                     errors.push("the answer states no intended structure".to_string());
                 }
-                errors.extend(ranking_error(&answer.ranking, [], "item"));
             }
+            QuestionKind::UnreportedDefects => errors.extend(defect_errors(answer)),
             QuestionKind::RemediationPlan => {
-                if answer.recommendations.is_empty() {
-                    errors.push(
-                        "the plan has no steps: list at least one step that resolves findings"
-                            .to_string(),
-                    );
-                }
-                errors.extend(
-                    answer
-                        .recommendations
-                        .iter()
-                        .filter(|step| step.affected_finding_ids.is_empty())
-                        .map(|step| {
-                            format!(
-                                "plan step {} resolves no finding: list the finding IDs it fixes in resolves, or drop the step",
-                                step.recommendation_id.as_str()
-                            )
-                        }),
-                );
+                errors.extend(plan::plan_errors(answer, earlier));
                 errors.extend(ranking_error(
                     &answer.ranking,
                     answer
@@ -185,6 +246,30 @@ impl Question {
             }
         }
         errors
+    }
+
+    /// Every subject gets one verdict, and nothing else does.
+    fn verdict_error(&self, verdicts: &[SubjectVerdict]) -> Option<String> {
+        let judged = verdicts
+            .iter()
+            .map(|verdict| verdict.subject.as_str())
+            .collect::<Vec<_>>();
+        let subjects = self
+            .subjects
+            .iter()
+            .map(|subject| subject.id.as_str())
+            .collect::<BTreeSet<_>>();
+        let distinct = judged.iter().copied().collect::<BTreeSet<_>>();
+        (distinct.len() != judged.len() || distinct != subjects).then(|| {
+            let missing = subjects.difference(&distinct).copied().collect::<Vec<_>>();
+            let extra = distinct.difference(&subjects).copied().collect::<Vec<_>>();
+            format!(
+                "verdicts must judge every subject once, as {}: missing [{}]; not a subject [{}]; or a subject judged twice",
+                HotspotVerdict::ALL.map(HotspotVerdict::name).join(", "),
+                missing.join(", "),
+                extra.join(", ")
+            )
+        })
     }
 
     /// Subjects no claim cites, by the subject's ID or any evidence its
@@ -241,6 +326,52 @@ impl Question {
         }
         errors
     }
+}
+
+/// Only an unreported-defect claim states a failure scenario or carries a
+/// reproduction.
+fn defect_field_errors(claims: &[EngineeringClaim]) -> Vec<String> {
+    claims
+        .iter()
+        .filter(|claim| {
+            claim.slot != ClaimSlot::UnreportedDefect
+                && (claim.failure_scenario.is_some() || claim.reproduction.is_some())
+        })
+        .map(|claim| {
+            format!(
+                "claim {} is not an unreported_defect, so it takes no failure_scenario or reproduction",
+                claim.claim_id.as_str()
+            )
+        })
+        .collect()
+}
+
+/// Each defect names its lines and how it fails. An answer with no claims
+/// found none.
+fn defect_errors(answer: &QuestionAnswer) -> Vec<String> {
+    let mut errors = Vec::new();
+    for claim in &answer.claims {
+        let id = claim.claim_id.as_str();
+        if claim
+            .failure_scenario
+            .as_ref()
+            .is_none_or(|scenario| scenario.trim().is_empty())
+        {
+            errors.push(format!(
+                "defect {id} states no failure_scenario: the inputs or state that make the code fail, and the wrong outcome"
+            ));
+        }
+        if !claim
+            .supporting_evidence_ids
+            .iter()
+            .any(|evidence| source_span(evidence).is_some())
+        {
+            errors.push(format!(
+                "defect {id} cites no source-span: cite the lines that are wrong"
+            ));
+        }
+    }
+    errors
 }
 
 /// The ranking must list each expected ID exactly once and nothing else.

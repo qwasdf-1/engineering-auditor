@@ -10,6 +10,9 @@
 //! different model agrees (corroborated) or a person scores it (final);
 //! scorers disagreeing is a dispute only a person settles. No scoring
 //! model may be one the review ran on, and the sheet does not name them.
+//! An unreported defect is its own kind of item, and only whether it is
+//! correct (the code fails as its scenario says) is counted, apart from
+//! the other items' scores.
 
 use std::collections::BTreeSet;
 
@@ -17,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::super::driver::{wire_name as wire, EngineeringReview};
 use super::super::questions::QuestionKind;
+use crate::ClaimSlot;
 
 pub const USEFULNESS_SHEET_SCHEMA_VERSION: u32 = 1;
 
@@ -25,6 +29,8 @@ pub const USEFULNESS_SHEET_SCHEMA_VERSION: u32 = 1;
 pub enum ItemKind {
     Claim,
     Recommendation,
+    /// An unreported_defect claim: a defect the scan did not report.
+    Defect,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -130,6 +136,13 @@ pub struct UsefulnessSummary {
     pub beyond_report: usize,
     /// Useful items that go beyond the report.
     pub useful_beyond_report: usize,
+    /// Corroborated and final defect items, which the counts above leave
+    /// out.
+    #[serde(default)]
+    pub defects: usize,
+    /// Those whose defect is real.
+    #[serde(default)]
+    pub defects_correct: usize,
 }
 
 /// An unscored sheet for one review.
@@ -154,15 +167,27 @@ pub fn usefulness_sheet(review: &EngineeringReview) -> UsefulnessSheet {
             checks: Vec::new(),
         };
         for claim in &answer.claims {
+            let mut text = format!(
+                "{} ({}): {}",
+                wire(&claim.slot),
+                wire(&claim.status),
+                claim.proposition
+            );
+            if let Some(scenario) = &claim.failure_scenario {
+                text.push_str(&format!(" Fails when: {scenario}"));
+            }
+            if let Some(test) = &claim.reproduction {
+                text.push_str(&format!(" Reproduction: {test}"));
+            }
+            let kind = if claim.slot == ClaimSlot::UnreportedDefect {
+                ItemKind::Defect
+            } else {
+                ItemKind::Claim
+            };
             items.push(item(
                 claim.claim_id.as_str(),
-                ItemKind::Claim,
-                format!(
-                    "{} ({}): {}",
-                    wire(&claim.slot),
-                    wire(&claim.status),
-                    claim.proposition
-                ),
+                kind,
+                text,
                 claim.supporting_evidence_ids.clone(),
             ));
         }
@@ -246,6 +271,15 @@ fn count_item(
     reviewers: &BTreeSet<String>,
 ) -> Result<(), String> {
     summary.items += 1;
+    check_scorers(item, reviewers)?;
+    if let Some(scores) = counted_scores(summary, item)? {
+        add_scores(summary, item.item, scores);
+    }
+    Ok(())
+}
+
+/// Every scorer is a person or a model, and no model the review ran on.
+fn check_scorers(item: &UsefulnessItem, reviewers: &BTreeSet<String>) -> Result<(), String> {
     let scorers = item
         .scorer
         .iter()
@@ -261,21 +295,30 @@ fn count_item(
             return Err(format!("{scorer} ran the review, so it cannot score it"));
         }
     }
+    Ok(())
+}
+
+/// Counts the item's status, and returns its scores when they count:
+/// corroborated or final.
+fn counted_scores(
+    summary: &mut UsefulnessSummary,
+    item: &UsefulnessItem,
+) -> Result<Option<UsefulnessScores>, String> {
     let disagree =
         |scores: UsefulnessScores| item.checks.iter().any(|check| check.scores != scores);
     let model_scorer = item
         .scorer
         .as_deref()
         .filter(|scorer| scorer.starts_with("model:"));
-    let scores = match (item.status, item.scores, model_scorer) {
+    match (item.status, item.scores, model_scorer) {
         (UsefulnessStatus::Pending, None, None) if item.scorer.is_none() && item.checks.is_empty() => {
             summary.pending += 1;
-            return Ok(());
+            Ok(None)
         }
         (UsefulnessStatus::PreLabel, Some(scores), Some(_)) => {
             summary.pre_label += 1;
             summary.disputed += usize::from(disagree(scores));
-            return Ok(());
+            Ok(None)
         }
         (UsefulnessStatus::Corroborated, Some(scores), Some(scorer))
             if !disagree(scores)
@@ -284,30 +327,37 @@ fn count_item(
                 }) =>
         {
             summary.corroborated += 1;
-            scores
+            Ok(Some(scores))
         }
         (UsefulnessStatus::Final, Some(scores), None)
             if item.scorer.as_deref().is_some_and(|scorer| scorer.starts_with("human:")) =>
         {
             summary.final_scores += 1;
-            scores
+            Ok(Some(scores))
         }
-        (status, ..) => {
-            return Err(format!(
-                "status {status:?} needs: pending no score; pre_label a model's score; corroborated a model's score and an agreeing check by another model, with no disagreeing check; final a person's score"
-            ))
-        }
-    };
-    summary.counted += 1;
-    summary.useful += usize::from(scores.useful());
-    summary.correct += usize::from(scores.correct);
-    summary.specific += usize::from(scores.specific);
-    summary.actionable += usize::from(scores.actionable);
-    summary.adds_detail += usize::from(scores.novelty == Novelty::AddsDetail);
-    let beyond = scores.novelty == Novelty::BeyondReport;
-    summary.beyond_report += usize::from(beyond);
-    summary.useful_beyond_report += usize::from(beyond && scores.useful());
-    Ok(())
+        (status, ..) => Err(format!(
+            "status {status:?} needs: pending no score; pre_label a model's score; corroborated a model's score and an agreeing check by another model, with no disagreeing check; final a person's score"
+        )),
+    }
+}
+
+/// Adds counted scores: a defect to the defect counts alone, any other
+/// item to the usefulness counts.
+fn add_scores(summary: &mut UsefulnessSummary, kind: ItemKind, scores: UsefulnessScores) {
+    if kind == ItemKind::Defect {
+        summary.defects += 1;
+        summary.defects_correct += usize::from(scores.correct);
+    } else {
+        summary.counted += 1;
+        summary.useful += usize::from(scores.useful());
+        summary.correct += usize::from(scores.correct);
+        summary.specific += usize::from(scores.specific);
+        summary.actionable += usize::from(scores.actionable);
+        summary.adds_detail += usize::from(scores.novelty == Novelty::AddsDetail);
+        let beyond = scores.novelty == Novelty::BeyondReport;
+        summary.beyond_report += usize::from(beyond);
+        summary.useful_beyond_report += usize::from(beyond && scores.useful());
+    }
 }
 
 /// The models the review ran on, as `<model>` and `<provider>/<model>`.

@@ -47,7 +47,8 @@
         "deferral",
         "hotspot_risk",
         "intended_structure",
-        "structural_violation"
+        "structural_violation",
+        "unreported_defect"
       ]
     },
     "kind": {
@@ -83,7 +84,17 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
     },
-    "confidence": { "enum": ["low", "medium", "high"] }
+    "confidence": { "enum": ["low", "medium", "high"] },
+    "failure_scenario": {
+      "type": "string",
+      "minLength": 1,
+      "description": "On an unreported_defect claim only: the inputs or state that make the code fail, and the wrong outcome. Absent on other claims, so their IDs are unchanged."
+    },
+    "reproduction": {
+      "type": "string",
+      "minLength": 1,
+      "description": "On an unreported_defect claim only, and only when the brief names a test command: a test that fails while the defect stands."
+    }
   },
   "$defs": {
     "evidence_id": {

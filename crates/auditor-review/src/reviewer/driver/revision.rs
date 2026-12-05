@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use super::answer::ANSWER_TOOL;
+use super::answer_tool::ANSWER_TOOL;
 
 /// The answer a call stands for: with `revise` and a held rejected answer,
 /// the held answer with the call's items merged in by ref; otherwise the
@@ -59,8 +59,10 @@ pub(super) fn draft_answer(held: Option<&Value>, arguments: &Value) -> Value {
         });
         draft.insert(list.to_string(), Value::Array(items));
     }
-    if let Some(ranking) = call.remove("ranking") {
-        draft.insert("ranking".to_string(), ranking);
+    for field in ["ranking", "verdicts", "set_aside"] {
+        if let Some(value) = call.remove(field) {
+            draft.insert(field.to_string(), value);
+        }
     }
     Value::Object(draft)
 }

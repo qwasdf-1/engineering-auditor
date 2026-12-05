@@ -300,22 +300,34 @@ fn the_retrieval_budget_bounds_calls_and_result_size() {
     assert_eq!((budget.max_calls, budget.question_calls()), (8, 8));
     let mut host = RetrievalHost::new(&view, &fixture.repo, budget).unwrap();
     let search = || call("s", "search_symbols", json!({"query": "e"}));
-    // Four questions share eight calls; what the first leaves passes on.
-    for (questions_left, used, share) in [(4, 1, 2), (3, 3, 3), (2, 2, 2), (1, 2, 2)] {
-        host.start_question(questions_left);
-        for _ in 0..used {
-            assert!(!result_text(&host.answer(&search())).starts_with("# Tool error"));
-        }
-        if used == share && questions_left > 1 {
-            let refused = result_text(&host.answer(&search())).to_string();
-            let spent = format!("this question's {share} retrieval calls are spent");
-            assert!(refused.contains(&spent), "{refused}");
-        }
+    // Calls are not divided between questions: the first may spend all
+    // eight, and the review's cap is what stops the next.
+    host.start_question(4);
+    for _ in 0..8 {
+        assert!(!result_text(&host.answer(&search())).starts_with("# Tool error"));
     }
+    host.start_question(3);
     let spent = result_text(&host.answer(&search())).to_string();
     assert!(
         spent.contains("the review's 8 retrieval calls are spent"),
         "{spent}"
+    );
+
+    // One question stops at the guard, however many calls the review has.
+    let wide = RetrievalBudget {
+        max_calls: 64,
+        ..RetrievalBudget::default()
+    };
+    assert_eq!(wide.question_calls(), 48);
+    let mut host = RetrievalHost::new(&view, &fixture.repo, wide).unwrap();
+    host.start_question(4);
+    for _ in 0..48 {
+        assert!(!result_text(&host.answer(&search())).starts_with("# Tool error"));
+    }
+    let guarded = result_text(&host.answer(&search())).to_string();
+    assert!(
+        guarded.contains("this question's 48 retrieval calls are spent"),
+        "{guarded}"
     );
 
     // Result bytes are shared the same way.
@@ -543,10 +555,10 @@ fn one_replys_results_stop_at_its_allowance_and_the_next_reply_reads_again() {
         assert!(!text.starts_with("# Tool error"), "{text}");
         bytes += text.len();
     }
-    assert!((16 * 1024..24 * 1024).contains(&bytes), "{bytes}");
+    assert!((64 * 1024..72 * 1024).contains(&bytes), "{bytes}");
     let calls = host.log().len();
     let deferred = result_text(&host.deferred(&read())).to_string();
-    assert!(deferred.contains("16 KiB allowance") && deferred.contains("next reply"));
+    assert!(deferred.contains("64 KiB allowance") && deferred.contains("next reply"));
     assert_eq!(host.log().len(), calls);
     host.start_reply();
     assert!(!host.reply_spent());

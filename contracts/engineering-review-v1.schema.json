@@ -11,7 +11,7 @@
     "id_aliases"
   ],
   "properties": {
-    "schema_version": { "type": "integer", "const": 3 },
+    "schema_version": { "type": "integer", "const": 4 },
     "source_digest": { "type": "string", "description": "The report, map, and history digest the review read." },
     "template_bundle_digest": { "type": "string" },
     "prompt_bundle_id": { "type": "string", "pattern": "^review-prompt-bundle:" },
@@ -77,7 +77,7 @@
       ],
       "properties": {
         "question_id": { "type": "string", "pattern": "^engineering-case:" },
-        "kind": { "enum": ["hotspot_assessment", "shared_root_cause", "architecture_review", "remediation_plan"] },
+        "kind": { "enum": ["hotspot_assessment", "shared_root_cause", "architecture_review", "unreported_defects", "remediation_plan"] },
         "template_version": { "type": "integer", "minimum": 1 },
         "subject_ids": { "type": "array", "items": { "type": "string" } },
         "finding_count": { "type": "integer", "minimum": 0 },
@@ -98,7 +98,34 @@
                 "question_id": { "type": "string" },
                 "claims": { "type": "array", "items": { "$ref": "engineering-claim-v1.schema.json" } },
                 "recommendations": { "type": "array", "items": { "$ref": "contextual-recommendation-v1.schema.json" } },
-                "ranking": { "type": "array", "items": { "type": "string" } }
+                "ranking": { "type": "array", "items": { "type": "string" }, "description": "The plan's recommendation IDs in the order to carry them out; empty for the other kinds." },
+                "verdicts": {
+                  "type": "array",
+                  "description": "A hotspot question's verdict on each of its subjects; absent for the other kinds.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["subject", "verdict"],
+                    "properties": {
+                      "subject": { "type": "string" },
+                      "verdict": { "enum": ["high", "medium", "low", "benign"] }
+                    }
+                  }
+                },
+                "set_aside": {
+                  "type": "array",
+                  "description": "The plan's earlier recommendations that no step adopts, each with why; absent for the other kinds.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["recommendation_id", "disposition", "reason"],
+                    "properties": {
+                      "recommendation_id": { "type": "string", "pattern": "^contextual-recommendation:[0-9a-f]{64}$" },
+                      "disposition": { "enum": ["deferred", "dropped"] },
+                      "reason": { "type": "string" }
+                    }
+                  }
+                }
               }
             },
             { "type": "null" }

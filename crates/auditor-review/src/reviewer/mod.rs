@@ -28,15 +28,16 @@ pub use driver::{
 };
 pub use orientation::{OrientationPack, MINIMUM_ORIENTATION_BYTES, TARGET_ORIENTATION_BYTES};
 pub use qualification::{
-    qualify_reviews, usefulness_sheet, Gate, GateResult, ItemKind, Novelty, PairStability,
-    QualificationInputs, RankingOverlap, RecordedReview, ReviewQualification, RunQualification,
+    qualify_reviews, usefulness_sheet, Agreement, Gate, GateResult, ItemKind, Novelty,
+    PairStability, QualificationInputs, RecordedReview, ReviewQualification, RunQualification,
     ScoreCheck, StabilityPolicy, StabilityResult, UsefulnessItem, UsefulnessScores,
     UsefulnessSheet, UsefulnessStatus, UsefulnessSummary, REVIEW_QUALIFICATION_SCHEMA_VERSION,
     USEFULNESS_SHEET_SCHEMA_VERSION,
 };
 pub use questions::{
-    Question, QuestionAnswer, QuestionKind, QuestionSubject, QuestionTemplate,
-    QuestionTemplateBundle, QUESTION_SCHEMA_VERSION, QUESTION_TEMPLATE_BUNDLE_SCHEMA_VERSION,
+    Disposition, HotspotVerdict, Question, QuestionAnswer, QuestionKind, QuestionSubject,
+    QuestionTemplate, QuestionTemplateBundle, SetAside, SubjectVerdict, QUESTION_SCHEMA_VERSION,
+    QUESTION_TEMPLATE_BUNDLE_SCHEMA_VERSION,
 };
 pub use retrieval::{
     retrieval_tool_specs, RetrievalBudget, RetrievalHost, RetrievalOutcome, RetrievalRecord,
