@@ -224,7 +224,6 @@ fn checked_review(
             },
             consent: HostedConsent {
                 allow_hosted: consent,
-                allow_anonymous: false,
             },
             checker,
             max_patch_checks: DEFAULT_PATCH_CHECKS,

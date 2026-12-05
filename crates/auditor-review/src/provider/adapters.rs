@@ -418,15 +418,6 @@ impl<'a> BuiltinAdapter<'a> {
                 "hosted provider egress requires explicit consent",
             ));
         }
-        if self.config.kind.is_anonymous() && !self.consent.allow_anonymous {
-            return Err(ProviderFailure::new(
-                &self.config.id,
-                model,
-                ProviderFailureClass::Policy,
-                false,
-                "anonymous provider egress requires separate explicit consent",
-            ));
-        }
         Ok(())
     }
 
@@ -525,12 +516,6 @@ impl<'a> BuiltinAdapter<'a> {
                     name: "x-api-key".to_string(),
                     variable: self.api_key_env(model)?.to_string(),
                     prefix: String::new(),
-                });
-            }
-            ProviderKind::OpenCodeAnonymous => {
-                headers.push(TransportHeader::Literal {
-                    name: "authorization".to_string(),
-                    value: "Bearer public".to_string(),
                 });
             }
             ProviderKind::OpenAiCompatible if self.config.api_key_env.is_none() => {}

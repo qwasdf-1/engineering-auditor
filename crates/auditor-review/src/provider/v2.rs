@@ -42,6 +42,7 @@ impl ReviewRoutesV2 {
         self.review_budget.validate()?;
         self.question_budget.validate()?;
         validate_tightening(self.question_budget, self.review_budget)?;
+        validate_held(self.question_budget, self.review_budget)?;
         let providers = provider_registry(&self.providers, self.review_budget)?;
         validate_chain(&self.single_reviewer, &providers, "single_reviewer")
     }
@@ -147,6 +148,24 @@ fn validate_chain(
         }
     }
     Ok(())
+}
+
+/// The closing questions (the defect search and the plan) a review holds
+/// one question budget of requests for.
+const CLOSING_QUESTIONS: usize = 2;
+
+/// The review budget must leave requests for the questions before the
+/// closing ones beyond what it holds for those.
+fn validate_held(question: RouteBudget, review: RouteBudget) -> Result<(), String> {
+    (review.max_requests > CLOSING_QUESTIONS * question.max_requests)
+        .then_some(())
+        .ok_or_else(|| {
+            format!(
+                "the review budget's {} requests must exceed the {} it holds for the defect search and the plan (one question budget each)",
+                review.max_requests,
+                CLOSING_QUESTIONS * question.max_requests
+            )
+        })
 }
 
 fn validate_tightening(narrow: RouteBudget, broad: RouteBudget) -> Result<(), String> {

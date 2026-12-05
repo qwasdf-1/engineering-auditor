@@ -21,9 +21,9 @@ qualifies on:
 - `route_sets`: the routes that may qualify, by file and digest
   (`mistral_glm`, Mistral's paid GLM 5.3 Flash streamed; `nvidia_glm`,
   the same model free on NVIDIA NIM; `nvidia_kimi`, Kimi K3.1 Pro free on
-  NIM; `mistral_free`; `openrouter_free`; the
-  anonymous OpenCode route is closed by provider policy, and its free
-  models refuse API clients once a small quota is spent);
+  NIM; `mistral_free`; `openrouter_free`; the anonymous OpenCode route kind is
+  removed, since OpenCode's free models serve only OpenCode itself, which
+  the agent route drives over MCP);
 - `run_plan`: runs per repository (two), the history window, and the
   patch-check settings;
 - `stability`: the share of hotspot verdicts and plan steps two runs must
@@ -271,6 +271,21 @@ No route has yet qualified on the rebuilt review.
   ruled out first.
 
 ### Route Qualification
+
+- GLM 5.3 Flash on Mistral and on NIM (2026-12-05; lychee, pgcat, and
+  miniflux, two Mistral runs each and one NIM run on lychee). The two
+  providers judged alike: their lychee hotspot verdicts were equal or
+  adjacent on all 8 files, and two of NIM's 5 defect claims matched
+  Mistral's. Mistral answered requests in 1 to 5 minutes; NIM took 2 to
+  14, its gateway cut requests off at 5 minutes with HTTP 504, and its one
+  run took about 9 hours, so NIM is not a corpus route for this model. Five
+  of the six Mistral runs spent the whole 132-request review budget before
+  the plan, mostly on rejected answers (wrong field types, out-of-scope IDs,
+  and on pgcat corrupted evidence IDs), and failed the coverage gate; every
+  other gate passed. The review budget now holds requests for the defect
+  search and the plan ([providers](./layer6-providers.md#budgets-and-recovery)).
+- The anonymous OpenCode route kind is removed; the anonymous-route
+  evidence below is kept as history.
 
 - Credentialed OpenAI, Anthropic, Mistral, keyed OpenCode, and operator custom
   routes require provisioned environment variables and network access.

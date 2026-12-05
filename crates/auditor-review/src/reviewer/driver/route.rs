@@ -78,6 +78,14 @@ impl<'a> Route<'a> {
         }
     }
 
+    /// Holds requests for the `questions` closing questions still to come;
+    /// an agent route's budgets are per question, so it holds none.
+    pub(super) fn hold_for_closing(&mut self, questions: usize) {
+        if let Self::Direct(caller) = self {
+            caller.hold_for_closing(questions);
+        }
+    }
+
     pub(super) fn resume(&mut self, prior: &EngineeringReview) {
         match self {
             Self::Direct(caller) => caller.resume(prior),

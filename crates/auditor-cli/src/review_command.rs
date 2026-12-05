@@ -179,7 +179,6 @@ pub(crate) fn consume_arguments(
 pub(crate) fn apply_consent(argument: &str, consent: &mut HostedConsent) -> bool {
     match argument {
         "--allow-hosted-review" | "--allow-hosted" => consent.allow_hosted = true,
-        "--allow-anonymous-provider" | "--allow-anonymous" => consent.allow_anonymous = true,
         _ => return false,
     }
     true

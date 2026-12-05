@@ -33,7 +33,6 @@ pub enum ProviderKind {
     AnthropicMessages,
     MistralChat,
     OpenCodeZen,
-    OpenCodeAnonymous,
     OpenAiCompatible,
 }
 
@@ -44,13 +43,8 @@ impl ProviderKind {
             Self::AnthropicMessages => "anthropic_messages",
             Self::MistralChat => "mistral_chat",
             Self::OpenCodeZen => "opencode_zen",
-            Self::OpenCodeAnonymous => "opencode_anonymous",
             Self::OpenAiCompatible => "openai_compatible",
         }
-    }
-
-    pub const fn is_anonymous(self) -> bool {
-        matches!(self, Self::OpenCodeAnonymous)
     }
 }
 
@@ -92,7 +86,6 @@ pub enum CostClass {
 #[serde(rename_all = "snake_case")]
 pub enum PrivacyClass {
     HostedCommercial,
-    HostedAnonymous,
     OperatorConfigured,
 }
 
@@ -200,18 +193,6 @@ impl ProviderConfig {
         })
     }
 
-    pub fn opencode_anonymous(models: Vec<String>) -> Self {
-        Self::from_seed(ProviderSeed {
-            id: "opencode_anonymous".to_string(),
-            kind: ProviderKind::OpenCodeAnonymous,
-            endpoint_base: "https://opencode.ai/zen/v1".to_string(),
-            api_key_env: None,
-            models,
-            privacy_class: PrivacyClass::HostedAnonymous,
-            cost_class: CostClass::Zero,
-        })
-    }
-
     pub fn openai_compatible(
         id: impl Into<String>,
         endpoint_base: impl Into<String>,
@@ -263,7 +244,6 @@ impl ProviderConfig {
                 ProviderKind::AnthropicMessages => ProviderProtocol::Messages,
                 ProviderKind::MistralChat
                 | ProviderKind::OpenCodeZen
-                | ProviderKind::OpenCodeAnonymous
                 | ProviderKind::OpenAiCompatible => ProviderProtocol::ChatCompletions,
             })
     }
@@ -290,9 +270,7 @@ impl ProviderConfig {
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect(),
-            auth_mode: if self.kind.is_anonymous() {
-                "public_compatibility_credential".to_string()
-            } else if self.api_key_env.is_some() {
+            auth_mode: if self.api_key_env.is_some() {
                 "environment_bearer".to_string()
             } else {
                 "none".to_string()
@@ -301,10 +279,7 @@ impl ProviderConfig {
             cost_class: self.cost_class,
             estimated_cost_microusd_per_request: self.estimated_cost_microusd_per_request,
             privacy_class: self.privacy_class,
-            maturity: if matches!(
-                self.kind,
-                ProviderKind::OpenCodeAnonymous | ProviderKind::OpenAiCompatible
-            ) {
+            maturity: if matches!(self.kind, ProviderKind::OpenAiCompatible) {
                 ProviderMaturity::Experimental
             } else {
                 ProviderMaturity::Stable
@@ -371,11 +346,6 @@ fn validate_security_classification(config: &ProviderConfig) -> Result<(), Strin
                 .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
     }) {
         return Err("provider API key environment variable name is invalid".to_string());
-    }
-    if config.kind.is_anonymous()
-        && (config.api_key_env.is_some() || config.cost_class != CostClass::Zero)
-    {
-        return Err("anonymous provider must use secret-free zero-cost configuration".to_string());
     }
     if config.kind == ProviderKind::OpenAiCompatible
         && config.privacy_class != PrivacyClass::OperatorConfigured
@@ -454,7 +424,6 @@ pub struct ProviderManifest {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct HostedConsent {
     pub allow_hosted: bool,
-    pub allow_anonymous: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

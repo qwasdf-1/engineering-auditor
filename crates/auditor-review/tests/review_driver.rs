@@ -940,6 +940,39 @@ fn a_checkpoint_after_each_question_resumes_an_interrupted_run() {
 }
 
 #[test]
+fn the_review_budget_holds_a_question_budget_for_the_defect_search_and_the_plan() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    // Eight requests, two a question: the first two questions spend four,
+    // and the four the review holds for the closing questions answer them.
+    let eight_requests = routes(&[("fake", ProviderProtocol::Messages)], 8, 2);
+    let Run { review, .. } = run(&fixture, &eight_requests, Box::new(reviewer), None);
+    assert_eq!(
+        status(&review),
+        [
+            QuestionStatus::Answered,
+            QuestionStatus::Answered,
+            QuestionStatus::Unanswered,
+            QuestionStatus::Unanswered,
+            QuestionStatus::Answered,
+            QuestionStatus::Answered
+        ]
+    );
+    assert!(review.questions[2..4]
+        .iter()
+        .all(|question| question.reason.as_deref()
+            == Some("the requests left are held for the defect search and the plan")));
+    assert_eq!(review.spend.requests, 8);
+    assert!(review.stopped.is_none());
+
+    let mut too_small = eight_requests;
+    too_small.review_budget.max_requests = 4;
+    assert!(too_small
+        .validate()
+        .unwrap_err()
+        .contains("must exceed the 4 it holds for the defect search and the plan"));
+}
+
+#[test]
 fn spent_budgets_and_failed_routes_leave_questions_unanswered_with_the_reason() {
     let fixture = Fixture::scan(PYTHON_APP);
     let one_request = routes(&[("fake", ProviderProtocol::Messages)], 32, 1);
@@ -952,7 +985,14 @@ fn spent_budgets_and_failed_routes_leave_questions_unanswered_with_the_reason() 
             == Some("the question's provider budget is spent")));
     assert!(review.stopped.is_none());
 
-    let three_requests = routes(&[("fake", ProviderProtocol::Messages)], 3, 3);
+    // Each request is estimated at 10,000 µUSD and the review may spend
+    // 30,000: the first question's two requests and one more.
+    let mut three_requests = routes(&[("fake", ProviderProtocol::Messages)], 32, 8);
+    three_requests.providers[0].cost_class = CostClass::Known;
+    three_requests.providers[0].estimated_cost_microusd_per_request = Some(10_000);
+    three_requests.review_budget.max_cost_microusd = 30_000;
+    three_requests.question_budget.max_cost_microusd = 30_000;
+    three_requests.validate().unwrap();
     let Run { review, .. } = run(&fixture, &three_requests, Box::new(reviewer), None);
     assert_eq!(
         status(&review),
@@ -1124,7 +1164,6 @@ fn no_request_leaves_without_hosted_consent() {
             },
             consent: HostedConsent {
                 allow_hosted: false,
-                allow_anonymous: false,
             },
             checker: None,
             max_patch_checks: DEFAULT_PATCH_CHECKS,

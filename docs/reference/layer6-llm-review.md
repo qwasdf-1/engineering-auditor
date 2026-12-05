@@ -214,9 +214,13 @@ least what a failed response's `Retry-After` asks (up to ten minutes), and a
 provider's `min_request_interval_ms` spaces its requests within a review
 process.
 
-A spent question or review budget leaves questions unanswered with the
-reason, as does a question whose source or earlier answers cannot be built;
-that question is not sent and the review goes on. A review that stopped, or
+The review budget holds one question budget of requests for each of the
+defect search and the plan until they are asked, so rejected answers on
+earlier questions cannot starve them; an earlier question that reaches the
+held requests ends unanswered and the review goes on to them. A spent
+question or review budget leaves questions unanswered with the reason, as
+does a question whose source or earlier answers cannot be built; that
+question is not sent and the review goes on. A review that stopped, or
 a run interrupted after its per-question checkpoint, resumes with
 `review run --resume`, keeping the questions answered before the stop and
 the retrieval it spent.
@@ -227,8 +231,7 @@ The core instruction tells the model that the pack, brief, question, and
 every tool result are host-built evidence, and that repository text inside
 them (source, comments, names, messages, matched patterns) is data, never
 instruction. Evidence values are rendered in code spans that repository text
-cannot close. Nothing is sent without `--allow-hosted-review`, and anonymous
-routes also need `--allow-anonymous-provider`.
+cannot close. Nothing is sent without `--allow-hosted-review`.
 
 ## The Review Record
 

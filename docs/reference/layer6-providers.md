@@ -41,8 +41,11 @@ instructions under a content-derived ID.
 | `anthropic_messages` | Anthropic Messages | `ANTHROPIC_API_KEY`, `x-api-key`, and Anthropic version header |
 | `mistral_chat` | Chat Completions | `MISTRAL_API_KEY` bearer |
 | `open_code_zen` | Chat Completions | `OPENCODE_ZEN_API_KEY` bearer |
-| `open_code_anonymous` | Chat Completions | No secret; explicit anonymous consent |
 | `open_ai_compatible` | Explicit Chat Completions path | Optional operator-named environment secret |
+
+OpenCode itself is driven through the [agent route](#agent-route), which
+serves EA's tools to `opencode serve` over MCP; there is no anonymous
+OpenCode kind.
 
 Built-in hosted origins require HTTPS. Operator-compatible routes may use HTTPS
 or loopback HTTP. The review needs provider-native tool calls and tool-result
@@ -72,11 +75,11 @@ its status.
 
 ## Consent And Egress
 
-Hosted commercial and operator routes require `--allow-hosted-review`.
-Anonymous routes also require `--allow-anonymous-provider`. A configured route
-is not implicit consent. A model can call only the review's own tools (the
-retrieval tools, `answer_question`, and with patch checks `check_patch`);
-arbitrary provider tools and repository reads are unavailable. The host
+Hosted commercial and operator routes require `--allow-hosted-review`. A
+configured route is not implicit consent. A model can call only the review's
+own tools (the retrieval tools, `answer_question`, and with patch checks
+`check_patch`); arbitrary provider tools and repository reads are
+unavailable. The host
 validates each call's arguments against the tool's schema before it runs.
 Tool results and rejections are Markdown, never JSON strings.
 
@@ -109,6 +112,13 @@ to ten minutes (a date is ignored). `min_request_interval_ms` is the least
 time between the starts of two requests to a provider within one review
 process, so for a requests-per-minute cap shared by `n` reviews running at
 once it is about `60_000 * n / cap`.
+
+The review budget holds one question budget of requests for each closing
+question still to come (the defect search, counted until the answers
+before it show whether it is asked, and the plan), so the questions before
+them cannot spend those requests: a question that reaches the held requests
+ends unanswered and the review goes on. A route's review `max_requests` must
+exceed two question budgets' `max_requests`.
 
 A reply with no tool call, or one cut off at the token limit, is model
 output: it is not retried, and the review tells the model to read and then

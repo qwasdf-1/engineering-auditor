@@ -104,17 +104,18 @@ of 29 each).
   history digest, resume, and offline qualification (`review qualify`,
   `review rubric`). The v2 case protocol, Mode E, and the dispositions
   ledger were removed.
-- **Providers.** OpenAI Responses, Anthropic Messages, Mistral, keyed and
-  anonymous OpenCode, and OpenAI-compatible Chat Completions, all through
-  provider-native tool calls. Mistral requests carry a prompt-cache key.
+- **Providers.** OpenAI Responses, Anthropic Messages, Mistral, keyed
+  OpenCode Zen, and OpenAI-compatible Chat Completions, all through
+  provider-native tool calls; the agent route drives `opencode serve` over
+  MCP. Mistral requests carry a prompt-cache key.
 - **Quality.** No route has qualified yet. The usefulness bar is 0.5
-  useful and 0.25 beyond the report. The corpus is being recorded on Kimi
-  K3.1 Pro on NVIDIA NIM (`nvidia_kimi`), since the GLM 5.3 Flash routes
-  stopped answering ([`layer6-evaluation.md`](reference/layer6-evaluation.md)).
+  useful and 0.25 beyond the report. The corpus was recorded on Kimi
+  K3.1 Pro on NVIDIA NIM (`nvidia_kimi`) while the GLM 5.3 Flash routes
+  did not answer; GLM 5.3 Flash answers again on Mistral, and NIM serves it
+  too slowly for corpus runs ([`layer6-evaluation.md`](reference/layer6-evaluation.md)).
   Prompt and template wording changes only through the offline-improvement
   process described there.
-- **Safety.** Nothing is sent without `--allow-hosted-review` (and
-  `--allow-anonymous-provider` for anonymous routes). Requests are bounded in
+- **Safety.** Nothing is sent without `--allow-hosted-review`. Requests are bounded in
   count, tokens, time, and cost, and records keep hashes and counts, never
   credentials or hidden reasoning.
 

@@ -174,6 +174,13 @@
 
 ### Changed
 
+- A review's provider budget holds one question budget of requests for
+  each of the defect search and the plan until they are asked (24 each on
+  the live routes, within the same 132), so earlier questions cannot spend
+  them; a question that reaches the held requests ends unanswered and the
+  review goes on. Routes must give the review more requests than two
+  question budgets. On GLM 5.3 Flash, five of six Mistral runs had spent
+  all 132 requests, mostly on rejected answers, before the plan.
 - A review's retrieval budget is 1.25 MiB and 256 calls (was 512 KiB and
   64), and each question may read an equal part of the bytes left. Before,
   only the remediation plan kept a share: on Kimi K3.1 Pro the first three
@@ -504,6 +511,10 @@
 
 ### Removed
 
+- The anonymous OpenCode provider kind (`open_code_anonymous`), its route
+  file, the `hosted_anonymous` privacy class, and `--allow-anonymous-provider`.
+  OpenCode's free models serve only OpenCode itself, which the agent route
+  drives over MCP.
 - The lifecycle evaluation corpus (`config/auditor/review-eval-corpus-v2.json`
   and its schema), replaced by the qualification corpus; its eight
   generated repositories stay as the corpus's protocol suite. Review

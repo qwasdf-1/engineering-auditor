@@ -20,6 +20,9 @@ use super::record::{EngineeringReview, ReviewCall, Spend};
 /// The output-schema name the adapters answer with the turn's tool calls.
 pub(crate) const REVIEWER_TURN: &str = "reviewer_turn";
 pub(super) const REVIEW_STAGE: &str = "engineering_review";
+/// Why a question ended at the requests held for the closing questions;
+/// the review goes on to them.
+const HELD_FOR_CLOSING: &str = "the requests left are held for the defect search and the plan";
 
 pub(super) struct Caller<'a> {
     pub(super) routes: &'a ReviewRoutesV2,
@@ -32,6 +35,9 @@ pub(super) struct Caller<'a> {
     pub(super) calls: Vec<ReviewCall>,
     /// What the review's request and byte budgets count.
     counted: Counted,
+    /// Requests the review budget holds for the closing questions still to
+    /// come, which the question being asked may not spend.
+    held: usize,
     /// When the last request to each provider started, for its
     /// [`ProviderConfig::min_request_interval_ms`].
     last_sent: BTreeMap<String, Instant>,
@@ -86,17 +92,6 @@ impl<'a> Caller<'a> {
         if !consent.allow_hosted {
             return Err("a review sends repository evidence to the route's providers; it needs explicit hosted-review consent".to_string());
         }
-        for target in &routes.single_reviewer.targets {
-            let provider = routes
-                .provider(&target.provider_id)
-                .ok_or("the route names an unknown provider")?;
-            if provider.kind.is_anonymous() && !consent.allow_anonymous {
-                return Err(format!(
-                    "provider `{}` is anonymous and needs separate consent",
-                    provider.id
-                ));
-            }
-        }
         Ok(Self {
             routes,
             consent,
@@ -106,6 +101,7 @@ impl<'a> Caller<'a> {
             spend: Spend::default(),
             calls: Vec::new(),
             counted: Counted::default(),
+            held: 0,
             last_sent: BTreeMap::new(),
             progress: Progress::new(progress),
         })
@@ -150,14 +146,22 @@ impl<'a> Caller<'a> {
         self.routes.question_budget
     }
 
-    /// Requests left before the question's or the review's budget is spent.
+    /// Holds one question budget of requests for each of the `questions`
+    /// closing questions still to come, so the questions before them
+    /// cannot spend those requests.
+    pub(super) fn hold_for_closing(&mut self, questions: usize) {
+        self.held = questions * self.question_budget().max_requests;
+    }
+
+    /// Requests left before the question's budget, or the review's budget
+    /// less what it holds for the closing questions, is spent.
     pub(super) fn requests_left(&self, question: &QuestionSpend) -> usize {
         let review = self.routes.review_budget.max_requests;
         let question_left = self
             .question_budget()
             .max_requests
             .saturating_sub(question.counted.requests);
-        question_left.min(review.saturating_sub(self.counted.requests))
+        question_left.min(review.saturating_sub(self.counted.requests + self.held))
     }
 
     /// Sends one request: retried on the same target while the provider
@@ -308,6 +312,11 @@ impl<'a> Caller<'a> {
             self.spend.cost_microusd,
         ) {
             return Some("the review's provider budget is spent".to_string());
+        }
+        if self.held > 0
+            && self.counted.requests + self.held >= self.routes.review_budget.max_requests
+        {
+            return Some(HELD_FOR_CLOSING.to_string());
         }
         over(
             self.question_budget(),

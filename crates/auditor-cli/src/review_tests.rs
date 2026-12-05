@@ -235,7 +235,10 @@ fn review_qualify_fails_an_unanswered_run_offline_and_rubric_lists_no_items() {
                 model: "fake-model".to_string(),
             }],
         },
-        review_budget: budget,
+        review_budget: auditor_review::RouteBudget {
+            max_requests: 3 * budget.max_requests,
+            ..budget
+        },
         question_budget: budget,
     };
     let routes_path = scratch.join("routes.json");
@@ -259,10 +262,7 @@ fn review_qualify_fails_an_unanswered_run_offline_and_rubric_lists_no_items() {
                 transport: &Refusing,
                 transcript: &auditor_review::TranscriptRecorder::null(),
             },
-            consent: auditor_review::HostedConsent {
-                allow_hosted: true,
-                allow_anonymous: false,
-            },
+            consent: auditor_review::HostedConsent { allow_hosted: true },
             checker: None,
             max_patch_checks: 0,
             resume: None,

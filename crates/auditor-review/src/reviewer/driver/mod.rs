@@ -166,6 +166,7 @@ pub fn run_engineering_review(
             review.stopped.is_some(),
         );
         host.start_question(questions.left(asked));
+        caller.hold_for_closing(questions.closing_after(asked));
         review.ask(question, &mut caller, &mut host);
         if let Some(checkpoint) = setup.checkpoint.filter(|_| asked + 1 < total) {
             let interrupted = format!(
@@ -230,6 +231,16 @@ impl<'v, 't> Questions<'v, 't> {
     /// rebuild may add, so the retrieval budget keeps a share for it.
     fn left(&self, index: usize) -> usize {
         self.list.len() - index + usize::from(!self.rebuilt)
+    }
+
+    /// Closing questions after question `index`, counting a defect search
+    /// the rebuild may add, so the request budget holds their share.
+    fn closing_after(&self, index: usize) -> usize {
+        let listed = self.list[index + 1..]
+            .iter()
+            .filter(|question| question.kind.is_closing())
+            .count();
+        listed + usize::from(!self.rebuilt)
     }
 }
 

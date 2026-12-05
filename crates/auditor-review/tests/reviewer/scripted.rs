@@ -655,10 +655,7 @@ fn traced_run(
                 transport: &provider,
                 transcript: &transcript,
             },
-            consent: HostedConsent {
-                allow_hosted: true,
-                allow_anonymous: false,
-            },
+            consent: HostedConsent { allow_hosted: true },
             checker,
             max_patch_checks: DEFAULT_PATCH_CHECKS,
             resume,

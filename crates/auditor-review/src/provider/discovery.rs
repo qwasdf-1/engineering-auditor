@@ -32,7 +32,7 @@ pub fn discover_provider(
     if provider.validate().is_err() {
         return failure(ProviderFailureClass::Configuration);
     }
-    if !consent.allow_hosted || (provider.kind.is_anonymous() && !consent.allow_anonymous) {
+    if !consent.allow_hosted {
         return failure(ProviderFailureClass::Policy);
     }
     let path = if provider.endpoint_base.ends_with("/v1") {
@@ -72,10 +72,6 @@ pub fn discover_provider(
 
 fn discovery_headers(provider: &ProviderConfig) -> Vec<TransportHeader> {
     match provider.kind {
-        ProviderKind::OpenCodeAnonymous => vec![TransportHeader::Literal {
-            name: "authorization".to_string(),
-            value: "Bearer public".to_string(),
-        }],
         ProviderKind::AnthropicMessages => {
             let mut headers = vec![TransportHeader::Literal {
                 name: "anthropic-version".to_string(),

@@ -381,7 +381,7 @@ mod tests {
                     prefix: "Bearer ".to_string(),
                 },
             ],
-            body: br#"{"model":"hy3-free"}"#.to_vec(),
+            body: br#"{"model":"fake-model"}"#.to_vec(),
             timeout_ms: 30_000,
             max_response_bytes: 64 * 1024,
         }
@@ -396,9 +396,9 @@ mod tests {
         TranscriptStart {
             request_id: request_id.to_string(),
             stage: stage.to_string(),
-            provider_id: "opencode_anonymous".to_string(),
-            provider_kind: ProviderKind::OpenCodeAnonymous,
-            model: "hy3-free".to_string(),
+            provider_id: "fake".to_string(),
+            provider_kind: ProviderKind::OpenAiCompatible,
+            model: "fake-model".to_string(),
             system_instruction: "system prompt".to_string(),
             context,
             transport_request,
@@ -459,8 +459,8 @@ mod tests {
             ),
         );
         let response = ProviderResponse {
-            provider_id: "opencode_anonymous".to_string(),
-            model: "hy3-free".to_string(),
+            provider_id: "fake".to_string(),
+            model: "fake-model".to_string(),
             provider_request_id: Some("gen-1".to_string()),
             finish_reason: Some("stop".to_string()),
             structured_output: serde_json::json!({"nonce": "x"}),
@@ -494,8 +494,8 @@ mod tests {
             ),
         );
         let failure = ProviderFailure::new(
-            "opencode_anonymous",
-            "hy3-free",
+            "fake",
+            "fake-model",
             ProviderFailureClass::Transport,
             true,
             "HTTP transport request failed: connection timed out",
@@ -507,7 +507,7 @@ mod tests {
 
         let ok_event = &events[0];
         assert_eq!(ok_event.stage, "atomic_assessment");
-        assert_eq!(ok_event.model, "hy3-free");
+        assert_eq!(ok_event.model, "fake-model");
         assert_eq!(ok_event.failure_class, None);
         assert_eq!(ok_event.structured_output.as_ref().unwrap()["nonce"], "x");
         assert!(ok_event
@@ -515,7 +515,7 @@ mod tests {
             .body_text
             .as_deref()
             .unwrap()
-            .contains("hy3-free"));
+            .contains("fake-model"));
         assert_eq!(ok_event.transport_request.headers_redacted.len(), 2);
         assert!(matches!(
             ok_event.transport_request.headers_redacted[1],
@@ -581,8 +581,8 @@ mod tests {
             ),
         );
         let response = ProviderResponse {
-            provider_id: "opencode_anonymous".to_string(),
-            model: "hy3-free".to_string(),
+            provider_id: "fake".to_string(),
+            model: "fake-model".to_string(),
             provider_request_id: Some("tool-repair".to_string()),
             finish_reason: Some("tool_calls".to_string()),
             structured_output: serde_json::json!({"assessments": [], "source_requests": []}),
