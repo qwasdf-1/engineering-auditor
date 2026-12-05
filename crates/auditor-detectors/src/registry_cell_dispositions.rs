@@ -258,7 +258,11 @@ pub(crate) const CELL_DISPOSITIONS: &[CellDisposition] = &[
         "Go mutates slices and maps through indexing and `append`, not method calls; the rule needs index-write facts for slice and map parameters.",
     ),
     deferred(
-        &["source_duplicate_detection", "near_duplicate_detection"],
+        &[
+            "source_duplicate_detection",
+            "near_duplicate_detection",
+            "equivalent_duplicate_detection",
+        ],
         &["java"],
         "Below the precision bar on the corpus sample (15 of 24): primitive specializations (int/long, float/double), mirror-image algorithms, and deliberately monomorphic copies repeat by necessity.",
     ),
@@ -510,7 +514,11 @@ pub(crate) const CELL_DISPOSITIONS: &[CellDisposition] = &[
         "Needs a per-language escape-hatch table (Kotlin `!!` and `as`, C# `dynamic` and `unsafe`, C `void *` casts, C++ `reinterpret_cast`).",
     ),
     deferred(
-        &["source_duplicate_detection", "near_duplicate_detection"],
+        &[
+            "source_duplicate_detection",
+            "near_duplicate_detection",
+            "equivalent_duplicate_detection",
+        ],
         &["kotlin", "csharp", "cpp"],
         "Below the precision bar on the corpus sample (Kotlin 6 of 12, C# 7 of 12, C++ 2 of 9), for the reasons that deferred Java: per-type overloads and primitive specializations (`Varint32`/`Varint64`, `DateTime`/`DateTimeOffset`), mirror pairs (`Next`/`Prev`), and DSL families (`single`/`factory`/`scoped`) repeat by design.",
     ),

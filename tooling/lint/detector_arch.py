@@ -103,6 +103,15 @@ def parse_source_emissions(filepath: Path) -> dict[str, list[dict]]:
         filepath,
         r'\bfinding\(\s*"([^"]+)"\s*,\s*"([^"]+)"',
     )
+    # The duplicate detectors that join matched pairs into classes share a
+    # structural constructor that takes a literal detector ID.
+    record_literal_emissions(
+        text,
+        emissions,
+        filepath,
+        r'\bjoined_finding\(\s*"([^"]+)"',
+        "structural",
+    )
     # Count-bearing Layer 3 owners share a constructor whose category is fixed
     # by the module while retaining a literal detector ID at each call site.
     record_literal_emissions(

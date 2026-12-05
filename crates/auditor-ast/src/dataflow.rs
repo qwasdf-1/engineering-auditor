@@ -26,6 +26,8 @@ use order::{contains, dominates, enclosing_scope, evaluates_before_binding, in_s
 
 #[path = "dataflow_bindings.rs"]
 mod bindings;
+#[path = "dataflow_effects.rs"]
+mod effects;
 #[path = "dataflow_order.rs"]
 mod order;
 #[path = "dataflow_shapes.rs"]
@@ -33,6 +35,7 @@ mod shapes;
 #[path = "dataflow_values.rs"]
 mod values;
 
+pub use effects::{function_units, is_value_read, Effect, EffectKind, Guard};
 pub(crate) use shapes::{assignment_parts, loop_target_and_iterable};
 pub use values::{call_arguments, call_receiver};
 

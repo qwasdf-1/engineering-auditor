@@ -21,7 +21,7 @@ const NAME_KINDS: &[&str] = &[
 /// Every binding in `scope`, in source order.
 pub(super) fn collect(scope: AstNode<'_>) -> Vec<Binding<'_>> {
     let mut bindings = Vec::new();
-    if is_named_function(scope) {
+    if is_named_function(scope) || is_anonymous_function(scope) {
         parameters(scope, scope, &mut bindings);
     }
     visit(scope, &mut |node| node_bindings(node, scope, &mut bindings));
@@ -278,7 +278,7 @@ pub(super) fn is_member(node: AstNode<'_>) -> bool {
 
 /// Whether `identifier` reads a value: not the name a binding declares, a
 /// member or method name, a key, a label, or a named argument's name.
-fn is_read(identifier: AstNode<'_>) -> bool {
+pub(super) fn is_read(identifier: AstNode<'_>) -> bool {
     let Some(parent) = identifier.parent() else {
         return true;
     };

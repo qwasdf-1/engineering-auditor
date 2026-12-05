@@ -174,6 +174,51 @@ fn near_duplicate_files(edited: bool) -> Vec<(String, String)> {
         .collect()
 }
 
+/// A settlement function and, in another module, the same settlement with
+/// its statements reordered, its parameters renamed and swapped, and a
+/// temporary inlined. The negative's second function raises and audits
+/// through other calls, so the two no longer do the same things.
+fn equivalent_duplicate_files(positive: bool) -> Vec<(String, String)> {
+    let second = "pub fn apply(entry: &Entry, book: &mut Ledger) -> i64 {
+    let value = round_cents(entry.amount - entry.fee, book.precision);
+    metrics::count(\"settled\", entry.region, value);
+    if value > book.limit {
+        alerts::raise(entry.id, value - book.limit);
+    }
+    audit::record(entry.id, value, book.owner);
+    book.history.push(value);
+    book.total + value
+}
+";
+    let second = if positive {
+        second.to_string()
+    } else {
+        second
+            .replace("alerts::raise", "alerts::clear")
+            .replace("audit::record", "audit::skip")
+            .replace("metrics::count", "metrics::reset")
+    };
+    vec![
+        file(
+            "src/module_0.rs",
+            "pub fn settle(ledger: &mut Ledger, entry: &Entry) -> i64 {
+    let net = entry.amount - entry.fee;
+    let rounded = round_cents(net, ledger.precision);
+    ledger.history.push(rounded);
+    audit::record(entry.id, rounded, ledger.owner);
+    metrics::count(\"settled\", entry.region, rounded);
+    if rounded > ledger.limit {
+        alerts::raise(entry.id, rounded - ledger.limit);
+    }
+    ledger.total + rounded
+}
+"
+            .to_string(),
+        ),
+        file("src/module_1.rs", second),
+    ]
+}
+
 fn churn_source() -> String {
     let mut source = "pub fn hotspot(data: &[u8]) {\n".to_string();
     for index in 0..12 {
@@ -709,6 +754,16 @@ pub(super) fn default_cases() -> Vec<CapabilityCase> {
         )
         .positive_files(near_duplicate_files(true))
         .negative_files(near_duplicate_files(false)),
+        CapabilityCase::new(
+            "equivalent_duplicate_detection",
+            ScanProfile::Full,
+            "src/module_0.rs",
+            "",
+            "src/module_0.rs",
+            "",
+        )
+        .positive_files(equivalent_duplicate_files(true))
+        .negative_files(equivalent_duplicate_files(false)),
         CapabilityCase::new(
             "architectural_layering",
             ScanProfile::Gating,

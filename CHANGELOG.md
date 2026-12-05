@@ -152,6 +152,13 @@
   `source_duplicate_detection` finding for a copy inside it is dropped, so
   one finding states the whole near-copy.
 
+- `equivalent_duplicate_detection` (full profile, structural): functions of
+  one package whose effects (returned and thrown values, calls made for their
+  effect, writes outside the function) are the same, with local reads replaced
+  by the values that reach them, so reordered independent statements, renamed
+  locals and parameters, and inlined temporaries do not hide the copy. It
+  reports only functions neither token clone detector already covers.
+
 ### Changed
 
 - A review's retrieval budget is 128 calls and 1 MiB (was 64 and 512 KiB),

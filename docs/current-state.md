@@ -25,7 +25,7 @@ C and C++ skipped tests, and promotes `sql_injection` to the gating profile.
 
 ## Scanning
 
-- **Catalog.** 125 detectors by default (52 gating, 73 full-only); the
+- **Catalog.** 126 detectors by default (52 gating, 74 full-only); the
   `graph-analysis` build feature adds seven. Each detector's languages and
   roles are declared in the catalog and enforced on every finding.
 - **Discovery.** Repository ignore files and `.eaignore` bound the scan;

@@ -14,6 +14,8 @@ const MIN_LINES: usize = 8;
 
 #[path = "duplication_filters.rs"]
 mod filters;
+#[path = "duplication_flow.rs"]
+mod flow;
 #[path = "duplication_gapped.rs"]
 mod gapped;
 pub(crate) use gapped::drop_superseded_clones;
@@ -62,6 +64,8 @@ struct TokenizedFile {
     tokens: Vec<DetectionToken>,
     /// Function owner (start byte) -> its signature facts.
     owners: BTreeMap<usize, Owner>,
+    /// Each function's dataflow print, for the detectors that read them.
+    functions: Vec<flow::FunctionPrint>,
 }
 
 #[derive(Clone, Debug)]
@@ -97,7 +101,7 @@ struct CloneClass {
 }
 
 pub(crate) fn copy_paste_detect(scan: AstScan<'_, '_>) -> Vec<Finding> {
-    detect_by_language(scan, |files| {
+    detect_by_language(scan, false, |files| {
         find_clone_classes(files)
             .into_iter()
             .filter_map(|class| clone_finding(files, class))
@@ -106,13 +110,19 @@ pub(crate) fn copy_paste_detect(scan: AstScan<'_, '_>) -> Vec<Finding> {
 }
 
 pub(crate) fn near_duplicate_detect(scan: AstScan<'_, '_>) -> Vec<Finding> {
-    detect_by_language(scan, gapped::find_gapped_clones)
+    detect_by_language(scan, false, gapped::find_gapped_clones)
 }
 
-/// Tokenizes every source file long enough to hold a clone and runs
-/// `detect` over each language's files in path order.
+pub(crate) fn equivalent_duplicate_detect(scan: AstScan<'_, '_>) -> Vec<Finding> {
+    detect_by_language(scan, true, flow::find_equivalent_clones)
+}
+
+/// Tokenizes every source file long enough to hold a clone (with its
+/// functions' dataflow prints when `prints`) and runs `detect` over each
+/// language's files in path order.
 fn detect_by_language(
     scan: AstScan<'_, '_>,
+    prints: bool,
     detect: impl Fn(&[TokenizedFile]) -> Vec<Finding>,
 ) -> Vec<Finding> {
     let mut by_language: BTreeMap<Language, Vec<TokenizedFile>> = BTreeMap::new();
@@ -136,6 +146,11 @@ fn detect_by_language(
                     package: build_package(&file.absolute, &mut packages),
                     tokens,
                     owners,
+                    functions: if prints {
+                        flow::function_prints(tree.root_node())
+                    } else {
+                        Vec::new()
+                    },
                 });
         }
     });

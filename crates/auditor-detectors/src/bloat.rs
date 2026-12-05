@@ -83,6 +83,10 @@ pub(crate) fn near_duplicate_detection_findings(scan: AstScan<'_, '_>) -> Vec<Fi
     crate::duplication::near_duplicate_detect(scan)
 }
 
+pub(crate) fn equivalent_duplicate_detection_findings(scan: AstScan<'_, '_>) -> Vec<Finding> {
+    crate::duplication::equivalent_duplicate_detect(scan)
+}
+
 fn severity_for_threshold(actual: usize, strict: usize) -> Severity {
     if actual >= strict {
         Severity::High

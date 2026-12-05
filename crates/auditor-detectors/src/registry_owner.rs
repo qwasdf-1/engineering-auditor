@@ -55,6 +55,7 @@ pub(crate) enum DetectorOwner {
     GodModule,
     SourceDuplicateDetection,
     NearDuplicateDetection,
+    EquivalentDuplicateDetection,
     ArchitecturalLayering,
     PackageCouplingMetrics,
     #[cfg(feature = "graph-analysis")]

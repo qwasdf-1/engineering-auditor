@@ -52,7 +52,7 @@
 
 ## Coverage
 
-- **Detectors:** 77 of 125 executed; 10 support none of the repository's languages; 38 not applicable
+- **Detectors:** 78 of 126 executed; 10 support none of the repository's languages; 38 not applicable
 - **Analysis:** 0 syntax-recovered files; evidence graph complete; map: 6 unresolved calls, 3 unresolved imports, 0 dynamic imports, 0 call edges truncated
 - **Unknown:**
   - History: no history digest was supplied, so change frequency, growth, and co-change are unknown; only the report's complexity × churn findings carry history.

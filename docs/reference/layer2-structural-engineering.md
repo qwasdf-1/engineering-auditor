@@ -1,7 +1,7 @@
 # Layer 2 — Structural Engineering
 
-Profile: 22 gating (all scans) + 20 full-only (full scans only)
-Detectors: 42 default plus 3 gated behind `graph-analysis`.
+Profile: 22 gating (all scans) + 21 full-only (full scans only)
+Detectors: 43 default plus 3 gated behind `graph-analysis`.
 Full per-language coverage matrix in
 [`language-support.md`](./language-support.md).
 
@@ -376,6 +376,50 @@ inside the sync method (zod's pipeline `_parse`). Classes join through
 overlapping regions, so one class can collect several regions of one function:
 libuv's poll loops form one class of 14 regions across six backends. It adds
 up to 6% to a full scan (libuv 3.53 to 3.73 s, ESLint 7.76 to 7.84 s).
+
+Language contract: see [`language-support.md`](./language-support.md).
+
+---
+
+## `equivalent_duplicate_detection` (full)
+
+Reports one finding per class of functions that compute the same effects from
+the same inputs, whatever the order of their independent statements, the names
+of their locals and parameters, or the temporaries between them.
+
+Algorithm: a function's effects are what outlives it: the values it returns,
+yields, or throws, the calls whose results it drops, and its writes to members,
+elements, and Go named results. Each effect is hashed as a tree in which a local
+read is replaced by the values that reach it (`x += v` appends `v` to the
+earlier value; a binding met again inside its own expansion is loop-carried),
+a parameter by its order of first use, a literal by its kind, and the operands
+of a commutative operator are sorted (`+` only when neither is a string). The
+hash also covers the branches, loops, and handlers around the effect (each one's
+kind, the branch taken, and its test) and the effect's rank among effects on
+the same receiver, so two appends to one list keep their order. Functions and
+named anonymous functions in one build package are paired when they share an
+expression subtree of at least 8 nodes held by two to sixteen functions. A pair
+is a match when at least two effects and 50 nodes of effect weight match, and
+the matched weight is at least 90% of both functions' weight (each effect
+counts at most 400). Matching pairs join one class. Evidence records
+`matched_weight`, `matched_effects`, `similarity_percent`, `reordered` (matched
+effects outside the longest run in the same order), and each occurrence. The
+exclusions of `source_duplicate_detection` apply.
+
+A finding whose every function overlaps an occurrence of one reported
+`source_duplicate_detection` or `near_duplicate_detection` finding is dropped
+from the scan, so this detector reports only what the token clone detectors do
+not.
+
+Profile: `full` since its introduction. On the 40 scanned repositories of the
+library corpus slice it reports 8 classes in 5 repositories, all within one
+build package and none reordered: reordered duplicates are rare in maintained
+libraries, and what it finds are copies too short for the token detectors.
+6 can be extracted into shared code (Flask's `get_send_file_max_age` in `App`
+and `Blueprint`, ripgrep's `class_over_limit_unicode` and `_bytes`, ESLint's
+`checkVariable` differing only in a message ID) and 2 are borderline (axum's
+one-line trait bodies for two types). It adds 3% to a full scan of the slice
+(305 to 315 s).
 
 Language contract: see [`language-support.md`](./language-support.md).
 

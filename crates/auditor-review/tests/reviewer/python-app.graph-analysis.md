@@ -72,7 +72,7 @@
 
 ## Coverage
 
-- **Detectors:** 105 of 132 executed; 3 support none of the repository's languages; 18 not applicable
+- **Detectors:** 106 of 133 executed; 3 support none of the repository's languages; 18 not applicable
 - **Missing inputs or failed:**
   - large_file_split_candidate (L2): missing_input, missing repo_graph [detector:large_file_split_candidate]
   - repo_graph_high_fanout_source_file (L4): missing_input, missing repo_graph [detector:repo_graph_high_fanout_source_file]

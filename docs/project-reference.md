@@ -17,8 +17,8 @@ and can never change deterministic findings.
 
 ## Detectors
 
-The default catalog has 125 detectors: 52 in the `gating` profile, precise
-enough to fail a build, and 73 more in `full`. A build with
+The default catalog has 126 detectors: 52 in the `gating` profile, precise
+enough to fail a build, and 74 more in `full`. A build with
 `--features graph-analysis` adds seven detectors that read an externally
 produced repository graph and co-edit journal.
 

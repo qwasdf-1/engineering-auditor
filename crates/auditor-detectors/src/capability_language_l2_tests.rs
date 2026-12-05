@@ -23,6 +23,9 @@ pub(super) fn l2_capability_files(
         "class_structure_metrics" => class_with_methods(language, if positive { 41 } else { 2 })?,
         "source_duplicate_detection" => return duplicate_sources(language, positive),
         "near_duplicate_detection" => return near_duplicate_sources(language, positive),
+        "equivalent_duplicate_detection" => {
+            return equivalent_duplicate_sources(language, positive)
+        }
         other => return shaped_source(other, language, positive),
     };
     Some(vec![(
@@ -295,6 +298,100 @@ fn near_duplicate_sources(language: &str, edited: bool) -> Option<Vec<(String, S
             })
             .collect(),
     )
+}
+
+/// The calls both functions of [`equivalent_duplicate_sources`] make.
+const REORDERED_CALLS: [&str; 6] = [
+    "record(scaled, limit)",
+    "notify(owner, scaled, entry, limit)",
+    "publish(entry, owner)",
+    "archive(scaled, scaled, owner)",
+    "flush(limit, entry, scaled)",
+    "trace(owner, limit, entry, scaled, entry)",
+];
+
+/// Two functions making the same calls on the same inputs: the second in
+/// another order when `positive`, or in the same order but calling other
+/// functions in half of them, so they no longer do the same things.
+fn equivalent_duplicate_sources(language: &str, positive: bool) -> Option<Vec<(String, String)>> {
+    let second = if positive {
+        [4, 2, 0, 5, 1, 3].map(|index| REORDERED_CALLS[index].to_string())
+    } else {
+        REORDERED_CALLS.map(|call| {
+            call.replace("record", "erase")
+                .replace("notify", "ignore")
+                .replace("publish", "skip")
+        })
+    };
+    let first = REORDERED_CALLS.map(str::to_string);
+    let mut source = if language == "go" {
+        "package capability\n\n".to_string()
+    } else {
+        String::new()
+    };
+    source.push_str(&effect_function(language, "settle", &first)?);
+    source.push('\n');
+    source.push_str(&effect_function(language, "apply", &second)?);
+    Some(vec![(
+        format!("src/capability.{}", extension(language)),
+        source,
+    )])
+}
+
+/// A function scaling `entry` by `limit`, making `calls`, and returning a
+/// combination.
+fn effect_function(language: &str, name: &str, calls: &[String]) -> Option<String> {
+    let (header, local, tail, indent) = match language {
+        "rust" => (
+            format!("pub fn {name}(entry: i64, owner: i64, limit: i64) -> i64 {{"),
+            "let scaled = entry * limit;",
+            "combine(scaled, owner) + limit\n}",
+            "    ",
+        ),
+        "python" => (
+            format!("def {name}(entry, owner, limit):"),
+            "scaled = entry * limit",
+            "return combine(scaled, owner) + limit",
+            "    ",
+        ),
+        "javascript" => (
+            format!("export function {name}(entry, owner, limit) {{"),
+            "const scaled = entry * limit;",
+            "return combine(scaled, owner) + limit;\n}",
+            "  ",
+        ),
+        "typescript" => (
+            format!(
+                "export function {name}(entry: number, owner: number, limit: number): number {{"
+            ),
+            "const scaled = entry * limit;",
+            "return combine(scaled, owner) + limit;\n}",
+            "  ",
+        ),
+        "go" => (
+            format!("func {name}(entry int, owner int, limit int) int {{"),
+            "scaled := entry * limit",
+            "return combine(scaled, owner) + limit\n}",
+            "\t",
+        ),
+        "c" => (
+            format!("int {name}(int entry, int owner, int limit) {{"),
+            "int scaled = entry * limit;",
+            "return combine(scaled, owner) + limit;\n}",
+            "    ",
+        ),
+        _ => return None,
+    };
+    let mut lines = vec![header, format!("{indent}{local}")];
+    lines.extend(
+        calls
+            .iter()
+            .map(|call| format!("{indent}{}", statement(language, call))),
+    );
+    let (tail, close) = tail.split_once('\n').unwrap_or((tail, ""));
+    lines.push(format!("{indent}{tail}"));
+    lines.push(close.to_string());
+    Some(lines.join("\n") + "\n")
 }
 
 fn accumulating_function(language: &str, index: usize) -> Option<String> {
