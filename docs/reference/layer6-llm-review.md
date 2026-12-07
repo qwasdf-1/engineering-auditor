@@ -11,8 +11,9 @@ claims and recommendations that cite evidence the host issued. A normal
 scan, baseline, and gate remain complete without it.
 
 The review is experimental: `review run --experimental-reviewer` runs it,
-and no route has yet qualified on it
-([Layer 6 evaluation](./layer6-evaluation.md)). It replaces the v2 case
+and it is not yet done by its criteria: guarantees tested without a model,
+value shown on the weakest supported model, and reach from a coding agent
+over MCP ([Layer 6 evaluation](./layer6-evaluation.md#when-layer-6-is-done)). It replaces the v2 case
 protocol, removed in the v1.6 rebuild (see [Removed](#removed)).
 
 ## What It Is

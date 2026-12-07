@@ -101,12 +101,13 @@ What Engineering Auditor does not do, or does only partly, as of 1.5.0.
 
 ## AI Review (Experimental)
 
-- No route has qualified on the rebuilt review. The corpus is being
-  recorded on Kimi K3.1 Pro on NVIDIA NIM after NIM's GLM 5.3 Flash
-  stopped answering; free tiers elsewhere are closed to API clients or
-  rate limited below one corpus run.
-  [`reference/layer6-evaluation.md`](reference/layer6-evaluation.md) keeps
-  the record.
+- Layer 6 is not done by its own criteria
+  ([`reference/layer6-evaluation.md`](reference/layer6-evaluation.md#when-layer-6-is-done)):
+  the model-free guarantee tests are not complete, the floor-model value
+  test on Claude Haiku 5.5 is not yet judged, and the review is not
+  reachable over `auditor-mcp`. No route has passed the optional route
+  benchmark; paid and free provider capacity ran out before a three-repository
+  run finished.
 - Usefulness scores come from one model's pre-labels until a person, or a
   second model checked by a person, corroborates them.
 - The question set is built before any request, so a question whose own

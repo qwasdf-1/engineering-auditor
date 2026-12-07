@@ -196,6 +196,11 @@
   210 KB, and the questions held back would have needed about 40 more
   requests a run. The OpenCode DeepSeek agent route allows 60 tool calls a
   question (was 40); every question it left unanswered had spent its 40.
+- Layer 6 is judged done on EA's own guarantees, tested without a model,
+  on review value shown on Claude Haiku 5.5 as the floor model, and on
+  reach from a coding agent over MCP. Route qualification stays as an
+  optional benchmark of routes. A Claude Code agent route for Haiku 5.5 is
+  checked in (`tooling/live_provider/claude_code_haiku_agent_route_v1.json`).
 - A review's provider budget holds one question budget of requests for
   each of the defect search and the plan until they are asked (24 each on
   the live routes, within the same 132), so earlier questions cannot spend

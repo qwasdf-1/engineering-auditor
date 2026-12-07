@@ -1,12 +1,40 @@
 # Layer 6 Evaluation
 
-How a provider route qualifies on the rebuilt engineering review (v1.6
-plan, step 6): recorded reviews of real repositories, checked offline by
-automatic gates, compared across runs, and scored for usefulness by a
-rubric. The v2 protocol's evaluation (the lifecycle corpus as release gate,
-the live lifecycle evaluator, the escalation evaluator, and the prompt
-candidate runner) was removed with that protocol; its results stay in the
-[qualification record](#qualification-record).
+How the rebuilt engineering review (v1.6 plan) is judged done, and how
+provider routes are compared. Layer 6 is done on EA's own capability and
+design, not on any one model or provider: its guarantees are tested without
+a model, and its value is shown on the weakest model it supports. Route
+qualification (recorded corpus reviews, automatic gates, stability, and a
+usefulness rubric) stays as an optional benchmark of routes and does not
+decide whether Layer 6 is done. The v2 protocol's evaluation (the lifecycle
+corpus as release gate, the live lifecycle evaluator, the escalation
+evaluator, and the prompt candidate runner) was removed with that protocol;
+its results stay in the [qualification record](#qualification-record).
+
+## When Layer 6 Is Done
+
+Decided by the operator on 2026-12-07, after a month of route
+qualification failed on provider capacity and model coverage rather than on
+EA's checks (the [route record](#route-qualification)):
+
+1. **Guarantees, without a model.** Replayed transcripts and scripted bad
+   answers (citations that do not resolve, claims contradicting a cited
+   finding, IDs outside the question's scope, malformed fields, calls to
+   tools other than EA's) are rejected, and a stopped review or an
+   unanswered question still leaves a valid record. These run in CI. A
+   weaker model gives a shorter or less insightful review, never one that
+   passes an invalid claim.
+2. **Value on the floor model.** Claude Haiku 5.5, through the Claude Code
+   [agent route](./layer6-providers.md#agent-route)
+   (`tooling/live_provider/claude_code_haiku_agent_route_v1.json`), reviews
+   lychee and two corpus repositories never used for tuning (ranger and
+   zaproxy), two runs each. The operator reads the reviews and judges
+   whether they are worth acting on; the [rubric](#usefulness-rubric)
+   records that judgment against the usefulness thresholds. Coverage and
+   stability are reported, not gated.
+3. **Reachable from a coding agent.** A coding agent's session reaches the
+   review through `auditor-mcp`, with EA checking every answer as it does
+   on the agent route.
 
 ## Qualification Corpus
 
@@ -173,15 +201,16 @@ settles. No model the review ran on may score it. Only corroborated and
 final items count. `review qualify --scores S` checks each sheet against
 its review and reports the counts.
 
-## The Bar
+## Route Benchmark
 
+Optional, and not part of whether Layer 6 is done.
 `review_inputs.py qualify --label L --route-set NAME` checks the corpus
 bindings, runs `auditor review qualify` on every corpus repository with the
 corpus route set, brief, and stability policy (on a checkout of the scanned
 commit, fetched without history and deleted after), and writes a summary with
 the gates per repository, the counted usefulness, and a decision. A route
-qualifies when the gates pass on every repository and both shares meet
-their thresholds. With a threshold unset, the best decision is
+passes the benchmark (qualifies) when the gates pass on every repository
+and both shares meet their thresholds. With a threshold unset, the best decision is
 "gates pass; the usefulness bar is not set yet".
 
 Hermetic tests run the same harness on scripted reviews of a fixture scan
@@ -311,6 +340,16 @@ No route has yet qualified on the rebuilt review.
   40 tool calls. Pgcat stopped when OpenCode's free usage limit was reached.
   The binding and budget gates passed; coverage and stability failed on the
   unanswered questions. The route now allows 60 tool calls a question.
+- GLM 5.3 Flash on Mistral and DeepSeek V4.1 Flash over OpenCode, after
+  the rejection, prompt, and budget changes (2026-12-07; labels
+  `glm-mistral-l6v6` and `deepseek-opencode-l6v6`). Both answered all 10
+  lychee questions in both runs, the first complete pair for either route;
+  GLM's lychee questions took 4 to 20 requests of the 24 allowed.
+  Neither finished the three repositories: Mistral answered "API budget
+  exhausted" during miniflux run 1 (about $2.15 at the route's estimate),
+  and OpenCode's free limit refused DeepSeek from miniflux run 1 on and
+  had not reset after 11 hours. These runs led to the done criteria above;
+  route qualification is a benchmark from here.
 - The anonymous OpenCode route kind is removed; the anonymous-route
   evidence below is kept as history.
 

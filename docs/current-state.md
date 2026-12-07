@@ -108,7 +108,12 @@ of 29 each).
   OpenCode Zen, and OpenAI-compatible Chat Completions, all through
   provider-native tool calls; the agent route drives `opencode serve` over
   MCP. Mistral requests carry a prompt-cache key.
-- **Quality.** No route has qualified yet. The usefulness bar is 0.5
+- **Done criteria.** Layer 6 is judged done on EA's guarantees, tested
+  without a model, and on review value shown on the weakest supported
+  model (Claude Haiku 5.5 through Claude Code), not on route
+  qualification, which stays an optional benchmark
+  ([`layer6-evaluation.md`](reference/layer6-evaluation.md#when-layer-6-is-done)).
+- **Quality.** No route has passed the route benchmark yet. The usefulness bar is 0.5
   useful and 0.25 beyond the report. The corpus was recorded on Kimi
   K3.1 Pro on NVIDIA NIM (`nvidia_kimi`) while the GLM 5.3 Flash routes
   did not answer; GLM 5.3 Flash answers again on Mistral, and NIM serves it
@@ -125,9 +130,9 @@ of 29 each).
 
 ## CLI And MCP
 
-The CLI and `auditor-mcp` call the same scan and review services. MCP exposes
-scan start and status, and review start, status, result, and cancel, with one
-review active at a time. Cancelling stops later review stages.
+The CLI and `auditor-mcp` call the same scan service. MCP exposes scan start
+and job status and the detector catalog; the review is not exposed over MCP
+yet ([`mcp-interface.md`](reference/mcp-interface.md)).
 
 ## Reference Tools
 
