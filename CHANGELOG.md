@@ -201,6 +201,10 @@
   reach from a coding agent over MCP. Route qualification stays as an
   optional benchmark of routes. A Claude Code agent route for Haiku 5.5 is
   checked in (`tooling/live_provider/claude_code_haiku_agent_route_v1.json`).
+  Its value is compared blind with the same model asked the same questions
+  in a plain Claude Code session, with and without EA's scan files
+  (`tooling/review_eval/baseline_arms.py`, `blind_review.py`); the review
+  must beat the session given the scan files.
 - A review's provider budget holds one question budget of requests for
   each of the defect search and the plan until they are asked (24 each on
   the live routes, within the same 132), so earlier questions cannot spend

@@ -31,10 +31,51 @@ EA's checks (the [route record](#route-qualification)):
    zaproxy), two runs each. The operator reads the reviews and judges
    whether they are worth acting on; the [rubric](#usefulness-rubric)
    records that judgment against the usefulness thresholds. Coverage and
-   stability are reported, not gated.
+   stability are reported, not gated. The review must also beat the same
+   model given the same questions and EA's scan files without Layer 6
+   ([value test](#value-test), arm 3), judged blind: fewer wrong claims and
+   at least as many useful items.
 3. **Reachable from a coding agent.** A coding agent's session reaches the
    review through `auditor-mcp`, with EA checking every answer as it does
    on the agent route.
+
+## Value Test
+
+Criterion 2 compares three arms on the same model, repositories, and
+questions, two runs each (`tooling/review_eval/baseline_arms.py`):
+
+1. **EA**: the Layer 6 review on the agent route.
+2. **Bare**: the model in an ordinary restricted Claude Code session in the
+   checkout (Read, Grep, Glob), asked arm 1's questions in turn in one
+   session. Subjects are named by path and symbol; the defect search and the
+   plan, which arm 1 builds from earlier answers, are asked in general form.
+3. **Report**: arm 2 with EA's scan files readable (a rendered report,
+   `audit.json`, the repository map, and the history digest).
+
+Arm 2 against arm 3 shows what the deterministic scan adds; arm 1 against
+arm 3 shows what Layer 6's design adds over handing the model the scan.
+Tokens, tool calls, time, and context compactions are recorded for every
+arm. Arms 2 and 3 run in one session by design; asking each question in its
+own session is a later ablation of arm 3, run only if arm 1 wins.
+
+Scoring is blind (`tooling/review_eval/blind_review.py`). Every review is
+rendered as the same Markdown: the question text arm 2 was asked, then the
+answer, with EA's evidence and finding IDs written as paths and lines and
+EA-only fields (claim status, recommendation family) left out. Sheets carry
+shuffled letters; the key is kept apart. Claude Opus 5.5, which none of the
+arms ran on, splits each sheet into claims and recommendations and
+pre-labels them with the [rubric](#usefulness-rubric), checking against the
+code and the scan's report. The operator confirms disputed items and a
+sample of the rest before the arms are unblinded.
+
+Hotspot discovery is measured alongside, without gating anything. The bare
+model, with read-only `git log`, `git show`, `git shortlog`, and `wc`, is
+asked for the top eight hotspot files, once in open form (justify each and
+name the signals used) and once by EA's change ranking (first-parent commits
+in the history window times current lines). The open answers are compared
+with the files EA's hotspot questions chose; each difference is classified
+as an EA detection gap, a model blind spot, or a model error. The metric
+answers are compared with EA's exact ranking, along with what they cost.
 
 ## Qualification Corpus
 

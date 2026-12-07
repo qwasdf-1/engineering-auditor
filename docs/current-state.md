@@ -111,7 +111,8 @@ of 29 each).
 - **Done criteria.** Layer 6 is judged done on EA's guarantees, tested
   without a model, and on review value shown on the weakest supported
   model (Claude Haiku 5.5 through Claude Code), not on route
-  qualification, which stays an optional benchmark
+  qualification, which stays an optional benchmark. The review must beat
+  the same model given the same questions and EA's scan files, judged blind
   ([`layer6-evaluation.md`](reference/layer6-evaluation.md#when-layer-6-is-done)).
 - **Quality.** No route has passed the route benchmark yet. The usefulness bar is 0.5
   useful and 0.25 beyond the report. The corpus was recorded on Kimi
