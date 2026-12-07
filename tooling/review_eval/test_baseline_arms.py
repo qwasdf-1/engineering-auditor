@@ -1,9 +1,13 @@
+import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tooling.review_eval.baseline_arms import (
-    DEFECTS, PLAN, SubjectNames, Turn, change_ranking, command, hotspot_subjects, listed_files,
-    opening, overlap, questions, totals)
+    DEFECTS, PLAN, SubjectNames, Turn, ask_run, change_ranking, command, finished,
+    hotspot_subjects, listed_files, opening, overlap, questions, resume_point, session_arguments,
+    set_aside, totals)
 
 MAP = {
     "files": [{"id": "file:a", "path": "src/a.rs"}, {"id": "file:b", "path": "src/b.rs"}],
@@ -80,6 +84,63 @@ class BaselineArmsTest(unittest.TestCase):
         summed = totals([entry, unanswered, refused])
         self.assertEqual((summed["answered"], summed["tool_calls"], summed["input_tokens"],
                           summed["output_tokens"]), (1, 2, 5, 2))
+
+    def test_a_turn_names_its_session_and_last_message(self):
+        turn = Turn()
+        turn.take({"type": "system", "subtype": "init", "session_id": "s1"})
+        turn.take({"type": "assistant", "uuid": "m1", "session_id": "s1",
+                   "message": {"content": [{"type": "text", "text": "x"}]}})
+        turn.take({"type": "result", "subtype": "success", "result": "ok", "session_id": "s1"})
+        entry = turn.entry("hotspot_assessment", "q", 1)
+        self.assertEqual((entry["session_id"], entry["assistant_uuid"]), ("s1", "m1"))
+
+    def test_a_run_resumes_after_its_last_answer(self):
+        answered = {"status": "answered", "session_id": "s1", "assistant_uuid": "m2"}
+        record = {"questions": [dict(answered, assistant_uuid="m1"), answered,
+                                {"status": "failed"}, answered]}
+        self.assertEqual(resume_point(record), record["questions"][:2])
+        self.assertEqual(session_arguments(resume_point(record)),
+                         ["--resume", "s1", "--fork-session", "--resume-session-at", "m2"])
+        self.assertEqual(resume_point({"questions": [{"status": "failed"}]}), [])
+        self.assertEqual(resume_point({"questions": [{"status": "answered"}]}), [])
+        self.assertEqual(resume_point(None), [])
+        fresh = session_arguments([])
+        self.assertEqual(fresh[0], "--session-id")
+        kept = command("m", None, session=fresh)
+        self.assertIn("--session-id", kept)
+        self.assertNotIn("--no-session-persistence", kept)
+        self.assertIn("--no-session-persistence", command("m", None))
+
+    def test_asking_again_keeps_the_earlier_record_and_its_answers(self):
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root)
+            asked = [("hotspot_assessment", "q1"), ("hotspot_assessment", "q2"),
+                     ("remediation_plan", "q3")]
+            entry = {"status": "answered", "session_id": "s1", "assistant_uuid": "m1",
+                     "usage": {}, "tool_calls": {}, "seconds": 1, "compactions": 0}
+            earlier = {"started_unix": 5, "question_count": 3,
+                       "questions": [entry, dict(entry, status="failed")],
+                       "totals": {"answered": 1}, "attempts": []}
+            (out / "run-1.json").write_text(json.dumps(earlier))
+            self.assertFalse(finished(out / "run-1.json"))
+            spec = {"label": "l", "arm": "bare", "repository": "r", "model": "m", "commit": "c",
+                    "asked": asked, "out": out, "ea": None, "first": "OPEN ",
+                    "checkout": out}
+            later = [dict(entry, session_id="s2", assistant_uuid="m3")] * 2
+            with mock.patch("tooling.review_eval.baseline_arms.ask_session",
+                            return_value=later) as session:
+                ask_run(spec, 1)
+            arguments, _, rest, first, stream = session.call_args.args
+            self.assertEqual((rest, first, stream.name),
+                             (asked[1:], "", "run-1.attempt-2.stream.jsonl"))
+            self.assertIn("--resume-session-at", arguments)
+            record = json.loads((out / "run-1.json").read_text())
+            self.assertEqual(len(record["questions"]), 3)
+            self.assertEqual(record["started_unix"], 5)
+            self.assertEqual(record["attempts"][-1]["resumed_after"], 1)
+            self.assertTrue(finished(out / "run-1.json"))
+            self.assertEqual(json.loads((out / "run-1.attempt-1.json").read_text()), earlier)
+            self.assertEqual(set_aside(out / "run-2.json"), (None, 1))
 
     def test_change_ranking_is_production_files_by_commits_times_lines(self):
         repository_map = {"files": [

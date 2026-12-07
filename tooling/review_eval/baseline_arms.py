@@ -32,9 +32,12 @@ with EA's own.
 
 Records go to $EA_ECOSYSTEM_CACHE/review-baselines/<label>/<arm>/<id>/
 run-<n>.json, with each answer, its tokens, tool calls, seconds, and
-context compactions, beside the session's stream. A finished run is kept;
-an unfinished one is asked again from the start, since a session cannot be
-resumed partway.
+context compactions, beside the session's stream. A finished run is kept.
+An unfinished one (a usage limit, an API error) resumes: its answers are
+kept, and the session is forked at its last answer and asked the rest, so
+the model sees exactly what it would have; the earlier record is kept as
+run-<n>.attempt-<k>.json and each attempt has its own stream. A run without
+a resumable answer is asked again from the start.
 """
 
 import argparse
@@ -46,6 +49,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -199,12 +203,44 @@ def opening(arm: str, ea: Path, window_days: int) -> str:
     return f"{PREAMBLE}\n\n{note}".rstrip() + "\n\n"
 
 
-def command(model: str, ea: Path | None, tools: str = TOOLS, allowed: str = TOOLS) -> list:
+def command(model: str, ea: Path | None, tools: str = TOOLS, allowed: str = TOOLS,
+            session: list | None = None) -> list:
+    """The session's command line; `session` keeps the session to resume it
+    (from `session_arguments`), otherwise it is not kept."""
     arguments = ["claude", "-p", "--restricted", "--tools", tools, "--strict-mcp-config",
                  "--allowedTools", allowed, "--permission-prompts", "none",
-                 "--no-session-persistence", "--input-format", "stream-json",
+                 *(session or ["--no-session-persistence"]), "--input-format", "stream-json",
                  "--output-format", "stream-json", "--verbose", "--model", model]
     return arguments + (["--add-dir", str(ea)] if ea else [])
+
+
+def finished(path: Path) -> bool:
+    """A run is finished when its record answered every question it asked."""
+    if not path.exists():
+        return False
+    record = json.loads(path.read_text(encoding="utf-8"))
+    return record["totals"]["answered"] >= record["question_count"]
+
+
+def resume_point(record: dict | None) -> list:
+    """The answers a run keeps when it is asked again: its leading answers, if
+    the last one names the session and message to fork at; otherwise none."""
+    kept = []
+    for entry in (record or {}).get("questions", []):
+        if entry["status"] != "answered":
+            break
+        kept.append(entry)
+    if kept and kept[-1].get("session_id") and kept[-1].get("assistant_uuid"):
+        return kept
+    return []
+
+
+def session_arguments(kept: list) -> list:
+    """Forks the session at the last kept answer, or starts a new kept one."""
+    if kept:
+        return ["--resume", kept[-1]["session_id"], "--fork-session",
+                "--resume-session-at", kept[-1]["assistant_uuid"]]
+    return ["--session-id", str(uuid.uuid4())]
 
 
 def user_message(text: str) -> str:
@@ -218,11 +254,15 @@ class Turn:
         self.tool_calls = {}
         self.compactions = 0
         self.result = None
+        self.session_id = None
+        self.assistant_uuid = None
 
     def take(self, event: dict) -> bool:
         """Takes one event; true when the turn has its result."""
         kind = event.get("type")
+        self.session_id = event.get("session_id") or self.session_id
         if kind == "assistant":
+            self.assistant_uuid = event.get("uuid") or self.assistant_uuid
             for block in event.get("message", {}).get("content", []):
                 if block.get("type") == "tool_use":
                     name = block.get("name", "?")
@@ -245,7 +285,8 @@ class Turn:
                 "error": result.get("result") if failed else None, "usage": result.get("usage"),
                 "cost_usd": result.get("total_cost_usd"), "turns": result.get("num_turns"),
                 "tool_calls": self.tool_calls, "compactions": self.compactions,
-                "seconds": round(seconds, 1)}
+                "seconds": round(seconds, 1), "session_id": self.session_id,
+                "assistant_uuid": self.assistant_uuid}
 
 
 def ask_session(arguments: list, cwd: Path, asked: list, first: str, stream: Path) -> list:
@@ -335,36 +376,62 @@ def ask_repository(args: argparse.Namespace, repository: str) -> list:
     asked = questions(record, SubjectNames(repository_map, report))
     out = cache_root() / "review-baselines" / label / arm / repository
     out.mkdir(parents=True, exist_ok=True)
-    pending = [run for run in range(1, runs + 1)
-               if not (out / f"run-{run}.json").exists()
-               or json.loads((out / f"run-{run}.json").read_text())["totals"]["answered"]
-               < len(asked)]
+    pending = [run for run in range(1, runs + 1) if not finished(out / f"run-{run}.json")]
     if not pending:
         return []
     ea = out / "ea" if arm == "report" else None
     if ea:
         stage_report(args.auditor.resolve(), source, ea)
-    checkout = cache_root() / "review-checkouts" / f"baseline-{arm}-{repository}"
+    run_spec = {"label": label, "arm": arm, "repository": repository, "model": model,
+                "commit": inputs["commit"], "asked": asked, "out": out, "ea": ea,
+                "first": opening(arm, ea, inputs["window_days"]),
+                "checkout": cache_root() / "review-checkouts" / f"baseline-{arm}-{repository}"}
     written = []
     try:
-        fetch_commit(inputs["url"], inputs["commit"], checkout)
-        first = opening(arm, ea, inputs["window_days"])
+        fetch_commit(inputs["url"], inputs["commit"], run_spec["checkout"])
         for run in pending:
-            started = time.time()
-            entries = ask_session(command(model, ea), checkout, asked, first,
-                                  out / f"run-{run}.stream.jsonl")
-            path = out / f"run-{run}.json"
-            write_json(path, {"schema_version": 1, "label": label, "arm": arm,
-                              "repository": repository, "commit": inputs["commit"],
-                              "model": model, "run": run, "started_unix": int(started),
-                              "opening": first, "question_count": len(asked), "questions": entries,
-                              "totals": totals(entries)})
+            path = ask_run(run_spec, run)
             written.append(path)
-            print(f"{arm} {repository} run {run}: {totals(entries)['answered']} of "
-                  f"{len(asked)} answered", flush=True)
+            answered = json.loads(path.read_text(encoding="utf-8"))["totals"]["answered"]
+            print(f"{arm} {repository} run {run}: {answered} of {len(asked)} answered",
+                  flush=True)
     finally:
-        shutil.rmtree(checkout, ignore_errors=True)
+        shutil.rmtree(run_spec["checkout"], ignore_errors=True)
     return written
+
+
+def set_aside(path: Path) -> tuple:
+    """Keeps a run's earlier record as run-<n>.attempt-<k>.json; returns it (or
+    None) and the number of the attempt about to start."""
+    if not path.exists():
+        return None, 1
+    attempt = len(list(path.parent.glob(f"{path.stem}.attempt-*.json"))) + 1
+    shutil.copy2(path, path.with_name(f"{path.stem}.attempt-{attempt}.json"))
+    return json.loads(path.read_text(encoding="utf-8")), attempt + 1
+
+
+def ask_run(run_spec: dict, run: int) -> Path:
+    """Asks one run, resuming it after its last answer if it has one."""
+    out, asked = run_spec["out"], run_spec["asked"]
+    path = out / f"run-{run}.json"
+    earlier, attempt = set_aside(path)
+    kept = resume_point(earlier)
+    stream = out / (f"run-{run}.stream.jsonl" if attempt == 1
+                    else f"run-{run}.attempt-{attempt}.stream.jsonl")
+    started = int(time.time())
+    arguments = command(run_spec["model"], run_spec["ea"], session=session_arguments(kept))
+    entries = kept + ask_session(arguments, run_spec["checkout"], asked[len(kept):],
+                                 "" if kept else run_spec["first"], stream)
+    attempts = (earlier or {}).get("attempts", []) + [
+        {"attempt": attempt, "started_unix": started, "resumed_after": len(kept),
+         "stream": stream.name}]
+    write_json(path, {"schema_version": 2, "label": run_spec["label"], "arm": run_spec["arm"],
+                      "repository": run_spec["repository"], "commit": run_spec["commit"],
+                      "model": run_spec["model"], "run": run,
+                      "started_unix": earlier["started_unix"] if kept else started,
+                      "opening": run_spec["first"], "question_count": len(asked),
+                      "questions": entries, "totals": totals(entries), "attempts": attempts})
+    return path
 
 
 def production_files(repository_map: dict) -> dict:
@@ -429,7 +496,7 @@ def discover_repository(args: argparse.Namespace, repository: str) -> list:
         expected = [row["path"] for row in change_ranking(repository_map, history)]
     out = cache_root() / "review-baselines" / label / f"discover-{variant}" / repository
     out.mkdir(parents=True, exist_ok=True)
-    pending = [run for run in range(1, runs + 1) if not (out / f"run-{run}.json").exists()]
+    pending = [run for run in range(1, runs + 1) if not finished(out / f"run-{run}.json")]
     if not pending:
         return []
     checkout = cache_root() / "review-checkouts" / f"baseline-discover-{repository}"
@@ -437,11 +504,13 @@ def discover_repository(args: argparse.Namespace, repository: str) -> list:
     try:
         fetch_window(inputs["url"], inputs["commit"], checkout, inputs["window_days"])
         for run in pending:
+            path = out / f"run-{run}.json"
+            attempt = set_aside(path)[1]
             entries = ask_session(command(model, None, DISCOVER_TOOLS, DISCOVER_ALLOWED),
                                   checkout, [(f"discover_{variant}", text)], "",
-                                  out / f"run-{run}.stream.jsonl")
+                                  out / (f"run-{run}.stream.jsonl" if attempt == 1 else
+                                         f"run-{run}.attempt-{attempt}.stream.jsonl"))
             found = listed_files(entries[0]["answer"] if entries else None)
-            path = out / f"run-{run}.json"
             write_json(path, {"schema_version": 1, "label": label, "variant": variant,
                               "repository": repository, "commit": inputs["commit"],
                               "model": model, "run": run, "question_count": 1,

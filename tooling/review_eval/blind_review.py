@@ -35,7 +35,7 @@ if __package__ in (None, ""):
 from tooling.ecosystem.run import cache_root  # noqa: E402
 from tooling.ecosystem.review_inputs import fetch_commit, write_json  # noqa: E402
 from tooling.review_eval.baseline_arms import (  # noqa: E402
-    SubjectNames, ask_session, command, questions, totals)
+    SubjectNames, ask_session, command, questions, set_aside, totals)
 
 TITLES = {"hotspot_assessment": "Hotspot assessment", "shared_root_cause": "Shared root cause",
           "architecture_review": "Architecture review", "unreported_defects": "Unreported defects",
@@ -281,8 +281,10 @@ def judge_repository(label: str, repository: str, model: str) -> int:
         fetch_commit(inputs["url"], inputs["commit"], checkout)
         for path in pending:
             prompt = JUDGE.format(ea=ea, sheet=path.read_text(encoding="utf-8"))
+            attempt = set_aside(out / f"{path.stem}.json")[1]
             entries = ask_session(command(model, ea), checkout, [("judge", prompt)], "",
-                                  out / f"{path.stem}.stream.jsonl")
+                                  out / (f"{path.stem}.stream.jsonl" if attempt == 1 else
+                                         f"{path.stem}.attempt-{attempt}.stream.jsonl"))
             items = items_of(entries[0]["answer"] if entries else None)
             failed += items is None
             write_json(out / f"{path.stem}.json", {"sheet": path.name, "model": model,

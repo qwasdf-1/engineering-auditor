@@ -205,6 +205,10 @@
   in a plain Claude Code session, with and without EA's scan files
   (`tooling/review_eval/baseline_arms.py`, `blind_review.py`); the review
   must beat the session given the scan files.
+- The value test's baseline sessions resume after a refused turn: a run
+  keeps its answers and forks its session at the last one, and every
+  earlier record is kept beside it. A refused hotspot-discovery run is now
+  asked again instead of passing as finished.
 - A review's provider budget holds one question budget of requests for
   each of the defect search and the plan until they are asked (24 each on
   the live routes, within the same 132), so earlier questions cannot spend

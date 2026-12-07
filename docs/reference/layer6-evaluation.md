@@ -58,6 +58,17 @@ Tokens, tool calls, time, and context compactions are recorded for every
 arm. Arms 2 and 3 run in one session by design; asking each question in its
 own session is a later ablation of arm 3, run only if arm 1 wins.
 
+Every arm survives a refused turn (a usage limit, an API error) without
+losing answers. Arm 1 resumes from its checkpoint. A baseline run keeps its
+answers, forks its session at the last answer
+(`--resume ... --fork-session --resume-session-at`), and asks the rest, so
+the model sees what it would have without the refusal; the earlier record
+is kept as `run-<n>.attempt-<k>.json` with its own stream. Sessions are kept
+in the local Claude Code configuration (`~/.claude`), not with the account;
+resuming under a different login on the same machine has not been tried. A
+hotspot-discovery run or a judge sheet that
+was refused is asked again, with the earlier record kept the same way.
+
 Scoring is blind (`tooling/review_eval/blind_review.py`). Every review is
 rendered as the same Markdown: the question text arm 2 was asked, then the
 answer, with EA's evidence and finding IDs written as paths and lines and
