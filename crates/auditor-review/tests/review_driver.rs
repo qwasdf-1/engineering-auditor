@@ -960,7 +960,7 @@ fn the_review_budget_holds_a_question_budget_for_the_defect_search_and_the_plan(
     assert!(review.questions[2..4]
         .iter()
         .all(|question| question.reason.as_deref()
-            == Some("the requests left are held for the defect search and the plan")));
+            == Some("the requests left are held for the closing questions after this one")));
     assert_eq!(review.spend.requests, 8);
     assert!(review.stopped.is_none());
 

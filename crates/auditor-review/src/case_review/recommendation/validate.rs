@@ -195,24 +195,38 @@ fn validate_benefits(
     recommendation: &ContextualRecommendation,
     known_evidence_ids: &BTreeSet<String>,
 ) -> Result<(), String> {
-    for benefit in &recommendation.expected_benefits {
-        validate_benefit(benefit, known_evidence_ids)?;
+    for (index, benefit) in recommendation.expected_benefits.iter().enumerate() {
+        validate_benefit(benefit, known_evidence_ids).map_err(|error| {
+            format!(
+                "recommendation {} expected_benefits item {index}: {error}",
+                recommendation.recommendation_id
+            )
+        })?;
     }
     Ok(())
+}
+
+/// The IDs in `ids` that nothing has shown, as an error naming them.
+fn unknown_evidence(ids: &[String], known_evidence_ids: &BTreeSet<String>) -> Result<(), String> {
+    let unknown = ids
+        .iter()
+        .filter(|id| !known_evidence_ids.contains(*id))
+        .collect::<BTreeSet<_>>();
+    if unknown.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("cites unknown evidence: {unknown:?}"))
+    }
 }
 
 fn validate_benefit(
     benefit: &super::ExpectedBenefit,
     known_evidence_ids: &BTreeSet<String>,
 ) -> Result<(), String> {
-    let invalid = benefit.description.trim().is_empty()
-        || benefit
-            .evidence_ids
-            .iter()
-            .any(|id| !known_evidence_ids.contains(id));
-    if invalid {
-        return Err("recommendation benefit is invalid".to_string());
+    if benefit.description.trim().is_empty() {
+        return Err("description is empty".to_string());
     }
+    unknown_evidence(&benefit.evidence_ids, known_evidence_ids)?;
     let Some(value) = &benefit.numeric_value else {
         return Ok(());
     };
@@ -246,19 +260,21 @@ fn validate_verification(
     recommendation: &ContextualRecommendation,
     known_evidence_ids: &BTreeSet<String>,
 ) -> Result<(), String> {
-    let invalid = recommendation.verification_steps.iter().any(|step| {
-        step.method.trim().is_empty()
-            || step.expected_observation.trim().is_empty()
-            || step
-                .evidence_ids
-                .iter()
-                .any(|id| !known_evidence_ids.contains(id))
-    });
-    if invalid {
-        Err("recommendation verification is invalid".to_string())
-    } else {
-        Ok(())
+    for (index, step) in recommendation.verification_steps.iter().enumerate() {
+        let checked =
+            if step.method.trim().is_empty() || step.expected_observation.trim().is_empty() {
+                Err("method and expected_observation must both be filled".to_string())
+            } else {
+                unknown_evidence(&step.evidence_ids, known_evidence_ids)
+            };
+        checked.map_err(|error| {
+            format!(
+                "recommendation {} verification_steps item {index}: {error}",
+                recommendation.recommendation_id
+            )
+        })?;
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -297,5 +313,33 @@ mod tests {
         assert!(numeric(StructuralInference, Some("findings"), None)
             .unwrap_err()
             .contains("drop numeric_value and state the size in the description"));
+    }
+
+    #[test]
+    fn a_benefit_error_names_what_is_wrong() {
+        let known = BTreeSet::from(["finding:EA-0000000000000001".to_string()]);
+        let benefit = |description: &str, evidence: &str| super::super::ExpectedBenefit {
+            description: description.to_string(),
+            evidence_mode: BenefitEvidenceMode::StructuralInference,
+            numeric_value: None,
+            unit: None,
+            extrapolation_model: None,
+            evidence_ids: vec![evidence.to_string()],
+        };
+        assert_eq!(
+            validate_benefit(
+                &benefit("Fewer branches.", "finding:EA-0000000000000001"),
+                &known
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            validate_benefit(&benefit(" ", "finding:EA-0000000000000001"), &known),
+            Err("description is empty".to_string())
+        );
+        assert_eq!(
+            validate_benefit(&benefit("Fewer branches.", "finding:63"), &known),
+            Err("cites unknown evidence: {\"finding:63\"}".to_string())
+        );
     }
 }

@@ -113,6 +113,10 @@ of 29 each).
   K3.1 Pro on NVIDIA NIM (`nvidia_kimi`) while the GLM 5.3 Flash routes
   did not answer; GLM 5.3 Flash answers again on Mistral, and NIM serves it
   too slowly for corpus runs ([`layer6-evaluation.md`](reference/layer6-evaluation.md)).
+  The latest GLM-on-Mistral and DeepSeek-over-OpenCode runs failed only
+  coverage and stability, on questions that ran out of requests or tool
+  calls; rejections now name what to fix and the budgets were raised from
+  those runs.
   Prompt and template wording changes only through the offline-improvement
   process described there.
 - **Safety.** Nothing is sent without `--allow-hosted-review`. Requests are bounded in

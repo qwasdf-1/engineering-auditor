@@ -179,6 +179,23 @@
 
 ### Changed
 
+- A rejected answer names what to fix: a set-aside item with an ID that is
+  not one gives its index and value, and a recommendation's benefit or
+  verification step gives its index and the empty field or the unknown
+  evidence it cites (each was "invalid", with no field or value). On GLM
+  5.3 Flash a quarter of all requests resent a rejected answer, and one
+  plan spent 11 requests on a set-aside `recommendation_id` of `"none"`.
+- The reviewer prompt asks for planned reads (every search in one reply,
+  every hit worth reading in the next, no line read twice) and for an
+  answer checked for IDs and placeholders before it is sent.
+- A question that ends at the held requests says they are held for the
+  closing questions after it, which is also true of the defect search.
+- The Mistral GLM route gives the review 168 requests (was 132) and each
+  question 8 MiB of input (was 4 MiB), from the recorded runs: every
+  answered question took at most 23 requests, a plan request carries about
+  210 KB, and the questions held back would have needed about 40 more
+  requests a run. The OpenCode DeepSeek agent route allows 60 tool calls a
+  question (was 40); every question it left unanswered had spent its 40.
 - A review's provider budget holds one question budget of requests for
   each of the defect search and the plan until they are asked (24 each on
   the live routes, within the same 132), so earlier questions cannot spend

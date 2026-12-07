@@ -22,7 +22,8 @@ pub(crate) const REVIEWER_TURN: &str = "reviewer_turn";
 pub(super) const REVIEW_STAGE: &str = "engineering_review";
 /// Why a question ended at the requests held for the closing questions;
 /// the review goes on to them.
-const HELD_FOR_CLOSING: &str = "the requests left are held for the defect search and the plan";
+const HELD_FOR_CLOSING: &str =
+    "the requests left are held for the closing questions after this one";
 
 pub(super) struct Caller<'a> {
     pub(super) routes: &'a ReviewRoutesV2,

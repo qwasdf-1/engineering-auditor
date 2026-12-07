@@ -289,6 +289,28 @@ No route has yet qualified on the rebuilt review.
   and on pgcat corrupted evidence IDs), and failed the coverage gate; every
   other gate passed. The review budget now holds requests for the defect
   search and the plan ([providers](./layer6-providers.md#budgets-and-recovery)).
+- GLM 5.3 Flash on Mistral with the held requests (2026-12-05; the same
+  three repositories, two runs each, $5.55 in all). No run stopped or spent
+  the whole budget (110 to 121 of 132 requests); the defect search was
+  answered in 5 of 6 runs and the plan in 3 of 6. Each missing plan ended
+  at its own question budget (24 requests, or 4 MiB of input at about
+  210 KB a request), and 16 earlier questions ended at the held requests.
+  Coverage and stability failed on those questions; every other gate
+  passed. A quarter of all requests resent a rejected answer, 76 of the
+  plan's 107, and the costliest rejections named neither the field nor the
+  value at fault: one plan spent 11 requests guessing at a set-aside item
+  whose `recommendation_id` was `"none"`. Rejections now name the item and
+  value, the prompt asks for planned, batched reads and a checked answer,
+  and the route's review budget is 168 requests with 8 MiB per question:
+  every answered question took at most 23 requests, and the held questions
+  would have needed about 40 more a run.
+- DeepSeek V4.1 Flash free over OpenCode (2026-12-05; the agent route at
+  40 tool calls a question). Lychee and miniflux finished both runs, 8 to 9
+  answered questions each, the defect search and plan answered in all four,
+  in 35 to 56 minutes a run at no cost; every unanswered question spent its
+  40 tool calls. Pgcat stopped when OpenCode's free usage limit was reached.
+  The binding and budget gates passed; coverage and stability failed on the
+  unanswered questions. The route now allows 60 tool calls a question.
 - The anonymous OpenCode route kind is removed; the anonymous-route
   evidence below is kept as history.
 

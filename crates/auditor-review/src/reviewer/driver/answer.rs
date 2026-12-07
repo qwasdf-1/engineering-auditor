@@ -256,7 +256,27 @@ fn locate(arguments: &Value, error: serde_json::Error) -> String {
     };
     failing("claims", "claim")
         .or_else(|| failing("recommendations", "recommendation"))
+        .or_else(|| failing_set_aside(arguments))
         .unwrap_or_else(|| error.to_string())
+}
+
+/// The first `set_aside` item that does not parse, naming its index and
+/// the value it gave.
+fn failing_set_aside(arguments: &Value) -> Option<String> {
+    arguments["set_aside"]
+        .as_array()?
+        .iter()
+        .enumerate()
+        .find_map(|(index, item)| {
+            let error = serde_json::from_value::<SetAside>(item.clone()).err()?;
+            let id = &item["recommendation_id"];
+            Some(match id.as_str().map(StableId::parse) {
+                Some(Err(_)) => format!(
+                    "set_aside item {index}: recommendation_id {id} is not an earlier recommendation's ID; copy one whole as shown (contextual-recommendation:3), and leave out an item with none"
+                ),
+                _ => format!("set_aside item {index}: {error}"),
+            })
+        })
 }
 
 /// The claims by ref, in the order the refs were given. A claim's ID covers
@@ -456,4 +476,24 @@ pub(in crate::reviewer) fn wire_name<T: serde::Serialize>(value: &T) -> String {
         .ok()
         .and_then(|value| value.as_str().map(str::to_string))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_set_aside_item_without_an_id_is_named_with_its_value() {
+        let arguments = serde_json::json!({"set_aside": [
+            {"recommendation_id": "none", "disposition": "dropped", "reason": "Not worth it."}
+        ]});
+        let Err(error) = serde_json::from_value::<AnswerArguments>(arguments.clone()) else {
+            panic!("\"none\" parsed as a recommendation ID");
+        };
+        let located = locate(&arguments, error);
+        assert!(
+            located.starts_with("set_aside item 0: recommendation_id \"none\" is not"),
+            "{located}"
+        );
+    }
 }
