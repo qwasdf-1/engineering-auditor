@@ -236,9 +236,13 @@ class Turn:
 
     def entry(self, kind: str, text: str, seconds: float) -> dict:
         result = self.result or {}
-        return {"kind": kind, "question": text,
-                "status": "answered" if result.get("subtype") == "success" else "unanswered",
-                "answer": result.get("result"), "usage": result.get("usage"),
+        # A refused turn (a usage limit, an API error) still ends in a "success"
+        # result, flagged is_error, whose text is the error; it is no answer.
+        failed = bool(result) and (result.get("is_error") or result.get("subtype") != "success")
+        status = "failed" if failed else "answered" if result else "unanswered"
+        return {"kind": kind, "question": text, "status": status,
+                "answer": result.get("result") if status == "answered" else None,
+                "error": result.get("result") if failed else None, "usage": result.get("usage"),
                 "cost_usd": result.get("total_cost_usd"), "turns": result.get("num_turns"),
                 "tool_calls": self.tool_calls, "compactions": self.compactions,
                 "seconds": round(seconds, 1)}
@@ -282,7 +286,7 @@ def ask_session(arguments: list, cwd: Path, asked: list, first: str, stream: Pat
                     break
                 ended = turn.take(event)
             entries.append(turn.entry(kind, text, time.monotonic() - started))
-            if not ended:
+            if entries[-1]["status"] != "answered":
                 break
     finally:
         try:

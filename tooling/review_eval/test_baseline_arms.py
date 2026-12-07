@@ -71,7 +71,13 @@ class BaselineArmsTest(unittest.TestCase):
                           entry["compactions"]), ("answered", "ok", {"Read": 2}, 1))
         unanswered = Turn().entry("remediation_plan", "q", 3)
         self.assertEqual(unanswered["status"], "unanswered")
-        summed = totals([entry, unanswered])
+        refused = Turn()
+        refused.take({"type": "result", "subtype": "success", "is_error": True,
+                      "result": "You've hit your limit"})
+        refused = refused.entry("remediation_plan", "q", 1)
+        self.assertEqual((refused["status"], refused["answer"], refused["error"]),
+                         ("failed", None, "You've hit your limit"))
+        summed = totals([entry, unanswered, refused])
         self.assertEqual((summed["answered"], summed["tool_calls"], summed["input_tokens"],
                           summed["output_tokens"]), (1, 2, 5, 2))
 
