@@ -24,11 +24,15 @@ EA's checks (the [route record](#route-qualification)):
    unanswered question still leaves a valid record. These run in CI. A
    weaker model gives a shorter or less insightful review, never one that
    passes an invalid claim.
-2. **Value on the floor model.** Claude Haiku 5.5, through the Claude Code
-   [agent route](./layer6-providers.md#agent-route)
-   (`tooling/live_provider/claude_code_haiku_agent_route_v1.json`), reviews
-   lychee and two corpus repositories never used for tuning (ranger and
-   zaproxy), two runs each. The operator reads the reviews and judges
+2. **Value on the floor model.** A floor model through an
+   [agent route](./layer6-providers.md#agent-route) reviews lychee and two
+   corpus repositories never used for tuning (ranger and zaproxy), two runs
+   each. The floor model is DeepSeek V4.1 Flash on OpenCode
+   (`tooling/live_provider/opencode_deepseek_flash_free_agent_route_v1.json`),
+   chosen by the operator on 2026-12-08 in place of Claude Haiku 5.5 on the
+   Claude Code route (`claude_code_haiku_agent_route_v1.json`), whose
+   subscription limits stalled every run; the Haiku result stands as its
+   own record. The operator reads the reviews and judges
    whether they are worth acting on; the [rubric](#usefulness-rubric)
    records that judgment against the usefulness thresholds. Coverage and
    stability are reported, not gated. The review must also beat the same
@@ -45,9 +49,10 @@ Criterion 2 compares three arms on the same model, repositories, and
 questions, two runs each (`tooling/review_eval/baseline_arms.py`):
 
 1. **EA**: the Layer 6 review on the agent route.
-2. **Bare**: the model in an ordinary restricted Claude Code session in the
-   checkout (Read, Grep, Glob), asked arm 1's questions in turn in one
-   session. Subjects are named by path and symbol; the defect search and the
+2. **Bare**: the model in an ordinary restricted session in the checkout
+   (Read, Grep, Glob; Claude Code, or OpenCode for a model named
+   `provider/model`, with its read, grep, glob, and list), asked arm 1's
+   questions in turn in one session. Subjects are named by path and symbol; the defect search and the
    plan, which arm 1 builds from earlier answers, are asked in general form.
 3. **Report**: arm 2 with EA's scan files readable (a rendered report,
    `audit.json`, the repository map, and the history digest).

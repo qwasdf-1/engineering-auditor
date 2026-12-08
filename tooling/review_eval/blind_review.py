@@ -39,7 +39,8 @@ if __package__ in (None, ""):
 from tooling.ecosystem.run import cache_root  # noqa: E402
 from tooling.ecosystem.review_inputs import fetch_commit, write_json  # noqa: E402
 from tooling.review_eval.baseline_arms import (  # noqa: E402
-    SubjectNames, ask_session, command, questions, set_aside, totals)
+    SubjectNames, questions, set_aside, totals)
+from tooling.review_eval.claude_session import ask_session, command  # noqa: E402
 
 TITLES = {"hotspot_assessment": "Hotspot assessment", "shared_root_cause": "Shared root cause",
           "architecture_review": "Architecture review", "unreported_defects": "Unreported defects",

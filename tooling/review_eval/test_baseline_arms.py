@@ -5,9 +5,9 @@ from pathlib import Path
 from unittest import mock
 
 from tooling.review_eval.baseline_arms import (
-    DEFECTS, PLAN, SubjectNames, Turn, ask_run, change_ranking, command, finished,
-    hotspot_subjects, listed_files, opening, overlap, questions, resume_point, session_arguments,
-    set_aside, totals)
+    DEFECTS, PLAN, SubjectNames, ask_run, change_ranking, finished, hotspot_subjects,
+    listed_files, opening, overlap, questions, resume_point, set_aside, totals)
+from tooling.review_eval.claude_session import Turn, command, session_arguments
 
 MAP = {
     "files": [{"id": "file:a", "path": "src/a.rs"}, {"id": "file:b", "path": "src/b.rs"}],

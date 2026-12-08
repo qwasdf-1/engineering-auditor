@@ -4,6 +4,13 @@
 
 ### Added
 
+- The value test's bare and report arms run on OpenCode for a model named
+  `provider/model` (`tooling/review_eval/opencode_session.py`): one
+  session per run in the checkout, OpenCode's read, grep, glob, and list
+  only, every other permission denied, no project or user config, and the
+  report arm may read EA's staged scan. Criterion 2's floor model is now
+  DeepSeek V4.1 Flash on OpenCode, by the operator's choice; the Haiku 5.5
+  result stands as its own record.
 - Shared repository facts, owned by the structure index. A type hierarchy
   resolves each type's first written base once, across files: a type of the
   same file, then through the import that binds the name or its qualifier
