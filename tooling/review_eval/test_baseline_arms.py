@@ -6,7 +6,7 @@ from unittest import mock
 
 from tooling.review_eval.baseline_arms import (
     DEFECTS, PLAN, SubjectNames, ask_run, change_ranking, finished, hotspot_subjects,
-    listed_files, opening, overlap, questions, resume_point, set_aside, totals)
+    listed_files, opening, overlap, questions, resume_point, runtime, set_aside, totals)
 from tooling.review_eval.claude_session import Turn, command, session_arguments
 
 MAP = {
@@ -62,6 +62,15 @@ class BaselineArmsTest(unittest.TestCase):
         self.assertEqual(arguments[arguments.index("--add-dir") + 1], "/scan")
         self.assertEqual(arguments[arguments.index("--tools") + 1], "Read,Grep,Glob")
         self.assertIn("--restricted", arguments)
+
+    def test_a_vibe_session_is_told_its_built_in_tools_are_refused(self):
+        self.assertEqual([runtime(model) for model in ("claude-haiku-5-5", "opencode/m",
+                                                       "vibe/deepseek-v4-1-flash-1017")],
+                         ["claude_code", "opencode", "vibe"])
+        for arm in ("bare", "report"):
+            text = opening(arm, Path("/scan"), 365, "vibe/m")
+            self.assertTrue(text.endswith("every call to one is refused.\n\n"), arm)
+            self.assertNotIn("refused", opening(arm, Path("/scan"), 365, "opencode/m"))
 
     def test_a_turn_counts_tools_and_compactions_until_its_result(self):
         turn = Turn()

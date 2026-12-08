@@ -17,14 +17,13 @@ use std::thread;
 
 use serde_json::{json, Value};
 
+use super::process::{minimal_environment, spawn_logged, SessionDirectory};
 use super::{AgentEvents, AgentLaunch, AgentRuntime, AgentSession};
 use crate::Usage;
 
 /// A tool Claude Code lists in every session, which the model never sees
 /// called.
 const PLACEHOLDER_TOOL: &str = "DeferredToolPlaceholder";
-/// The environment Claude Code keeps; its login lives under `HOME`.
-const KEPT_ENVIRONMENT: [&str; 4] = ["HOME", "PATH", "USER", "LANG"];
 
 pub struct ClaudeCodeRuntime {
     /// The `claude` executable.
@@ -47,7 +46,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
             .map(|name| format!("{prefix}{name}"))
             .collect::<Vec<_>>();
         let mut command = Command::new(&self.executable);
-        command
+        minimal_environment(&mut command)
             .args(["-p", "--restricted", "--tools", "", "--strict-mcp-config"])
             .arg("--mcp-config")
             .arg(&files.mcp_config)
@@ -57,22 +56,10 @@ impl AgentRuntime for ClaudeCodeRuntime {
             .args(["--permission-prompts", "none", "--no-session-persistence"])
             .args(["--output-format", "stream-json", "--verbose"])
             .args(["--model", launch.model])
-            .current_dir(&files.directory)
-            .env_clear()
-            .envs(
-                KEPT_ENVIRONMENT.iter().filter_map(|name| {
-                    std::env::var_os(name).map(|value| (name.to_string(), value))
-                }),
-            )
+            .current_dir(&files.session.directory)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(
-                fs::File::create(&files.stderr)
-                    .map_err(|error| format!("Claude Code's log could not be made: {error}"))?,
-            );
-        let mut child = command
-            .spawn()
-            .map_err(|error| format!("Claude Code did not start: {error}"))?;
+            .stdout(Stdio::piped());
+        let mut child = spawn_logged(&mut command, &files.session.stderr, "Claude Code")?;
         let mut stdin = child.stdin.take().ok_or("Claude Code took no input")?;
         let opening = launch.opening.to_string();
         thread::spawn(move || {
@@ -85,7 +72,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
             tools: launch.tools.iter().map(|name| name.to_string()).collect(),
             server: launch.server.to_string(),
             log: files.stream.clone(),
-            stderr: files.stderr.clone(),
+            stderr: files.session.stderr.clone(),
             others: RefCell::default(),
         };
         thread::spawn(move || reader.read(stdout));
@@ -95,34 +82,22 @@ impl AgentRuntime for ClaudeCodeRuntime {
 
 /// One session's directory and the files it is started with.
 struct SessionFiles {
-    /// The session's empty working directory.
-    directory: PathBuf,
+    session: SessionDirectory,
     mcp_config: PathBuf,
     system: PathBuf,
     stream: PathBuf,
-    stderr: PathBuf,
 }
 
 impl SessionFiles {
     fn write(work_dir: &Path, launch: &AgentLaunch<'_>) -> Result<Self, String> {
-        let name = launch
-            .question_id
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect::<String>();
-        let base = work_dir.join(name);
+        let session = SessionDirectory::make(work_dir, launch.question_id, "Claude Code", &[])?;
         let files = Self {
-            directory: base.join("cwd"),
-            mcp_config: base.join("mcp.json"),
-            system: base.join("system.md"),
-            stream: base.join("stream.jsonl"),
-            stderr: base.join("stderr.log"),
+            mcp_config: session.path("mcp.json"),
+            system: session.path("system.md"),
+            stream: session.path("stream.jsonl"),
+            session,
         };
-        let made = |error: std::io::Error| format!("the Claude Code session's files: {error}");
-        if files.directory.exists() {
-            fs::remove_dir_all(&files.directory).map_err(made)?;
-        }
-        fs::create_dir_all(&files.directory).map_err(made)?;
+        let made = |error| files.session.error(error);
         let config = json!({"mcpServers": {launch.server: {
             "type": "http",
             "url": launch.endpoint,

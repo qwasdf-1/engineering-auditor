@@ -4,6 +4,17 @@
 
 ### Added
 
+- Mistral Vibe as an agent-route runtime (`"runtime": "vibe"`), on the
+  operator's Mistral key in `MISTRAL_API_KEY`: each question runs
+  `vibe --prompt-file` headless with a Vibe home whose whole config EA
+  writes, EA's tools always allowed, and the `ask` policy refusing Vibe's
+  built-in tools, which it always offers. A built-in that runs, or an MCP
+  server that does not connect, stops the review. The value test's
+  baselines run on Vibe for a model named `vibe/model`
+  (`tooling/review_eval/vibe_session.py`), reading through a read-only MCP
+  server (`repo_mcp.py`). Criterion 2's remaining DeepSeek runs move to
+  Vibe after OpenCode's free limit stopped them; lychee's arm 1 stays on
+  OpenCode.
 - The value test's bare and report arms run on OpenCode for a model named
   `provider/model` (`tooling/review_eval/opencode_session.py`): one
   session per run in the checkout, OpenCode's read, grep, glob, and list

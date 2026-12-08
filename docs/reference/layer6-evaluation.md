@@ -27,12 +27,17 @@ EA's checks (the [route record](#route-qualification)):
 2. **Value on the floor model.** A floor model through an
    [agent route](./layer6-providers.md#agent-route) reviews lychee and two
    corpus repositories never used for tuning (ranger and zaproxy), two runs
-   each. The floor model is DeepSeek V4.1 Flash on OpenCode
-   (`tooling/live_provider/opencode_deepseek_flash_free_agent_route_v1.json`),
-   chosen by the operator on 2026-12-08 in place of Claude Haiku 5.5 on the
-   Claude Code route (`claude_code_haiku_agent_route_v1.json`), whose
-   subscription limits stalled every run; the Haiku result stands as its
-   own record. The operator reads the reviews and judges
+   each. The floor model is DeepSeek V4.1 Flash, chosen by the operator on
+   2026-12-08 in place of Claude Haiku 5.5 on the Claude Code route
+   (`claude_code_haiku_agent_route_v1.json`), whose subscription limits
+   stalled every run; the Haiku result stands as its own record. Lychee's
+   arm 1 runs were served free on OpenCode
+   (`tooling/live_provider/opencode_deepseek_flash_free_agent_route_v1.json`)
+   until OpenCode's free limit stopped ranger's first run. Every other run
+   is on Mistral Vibe with the operator's Mistral key
+   (`vibe_deepseek_flash_agent_route_v1.json`, and `vibe/deepseek-v4-1-flash-1017`
+   for the baselines), since Mistral serves a Vibe plan only to Vibe itself.
+   Ranger's and zaproxy's partial OpenCode records are set aside, not mixed in. The operator reads the reviews and judges
    whether they are worth acting on; the [rubric](#usefulness-rubric)
    records that judgment against the usefulness thresholds. Coverage and
    stability are reported, not gated. The review must also beat the same
@@ -51,7 +56,8 @@ questions, two runs each (`tooling/review_eval/baseline_arms.py`):
 1. **EA**: the Layer 6 review on the agent route.
 2. **Bare**: the model in an ordinary restricted session in the checkout
    (Read, Grep, Glob; Claude Code, or OpenCode for a model named
-   `provider/model`, with its read, grep, glob, and list), asked arm 1's
+   `provider/model`, with its read, grep, glob, and list; or Mistral Vibe
+   for `vibe/model`, below), asked arm 1's
    questions in turn in one session. Subjects are named by path and symbol; the defect search and the
    plan, which arm 1 builds from earlier answers, are asked in general form.
 3. **Report**: arm 2 with EA's scan files readable (a rendered report,
@@ -63,12 +69,27 @@ Tokens, tool calls, time, and context compactions are recorded for every
 arm. Arms 2 and 3 run in one session by design; asking each question in its
 own session is a later ablation of arm 3, run only if arm 1 wins.
 
+On Vibe, a headless session cannot be restricted to reading with Vibe's
+own tools: it always offers its built-in tools, and its recursive search
+always needs an approval no headless session can give. The baselines
+therefore read through `repo_mcp.py`, a read-only MCP server with read,
+grep, glob, and list, confined to the checkout and, for arm 3, EA's staged
+scan. Vibe's `ask` policy refuses every built-in tool, and a built-in that
+runs fails the turn. Every Vibe arm is told the same thing in the same words
+(arm 1 in its system prompt, the baselines at the end of their opening):
+only the session's MCP tools work, and the built-in tools are refused.
+Without that note the model took the refused built-ins for the MCP tools
+(2026-12-08).
+
 Every arm survives a refused turn (a usage limit, an API error) without
 losing answers. Arm 1 resumes from its checkpoint. A baseline run keeps its
 answers, forks its session at the last answer
 (`--resume ... --fork-session --resume-session-at`), and asks the rest, so
 the model sees what it would have without the refusal; the earlier record
-is kept as `run-<n>.attempt-<k>.json` with its own stream. Sessions are kept
+is kept as `run-<n>.attempt-<k>.json` with its own stream. OpenCode forks
+the whole session instead. Vibe cannot fork a session headless, so a Vibe
+run resumes its session, kept in the run's Vibe home, after the last
+answer; a refused turn's partial work, if any, stays in it. Sessions are kept
 in the local Claude Code configuration (`~/.claude`), not with the account;
 resuming under a different login on the same machine has not been tried. A
 hotspot-discovery run or a judge sheet that

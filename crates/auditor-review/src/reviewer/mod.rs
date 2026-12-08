@@ -24,7 +24,8 @@ pub use driver::{
     AgentRuntime, AgentRuntimeKind, AgentSession, CheckRequester, ClaudeCodeRuntime,
     EngineeringReview, OpencodeRuntime, PatchCheckRecord, ProjectionSummary, QuestionRecord,
     QuestionStatus, RecommendationChecker, ReviewCall, ReviewRoute, ReviewSetup, Spend,
-    AGENT_ROUTE_SCHEMA_VERSION, DEFAULT_PATCH_CHECKS, ENGINEERING_REVIEW_SCHEMA_VERSION,
+    VibeRuntime, AGENT_ROUTE_SCHEMA_VERSION, DEFAULT_PATCH_CHECKS,
+    ENGINEERING_REVIEW_SCHEMA_VERSION, VIBE_LOGIN,
 };
 pub use orientation::{OrientationPack, MINIMUM_ORIENTATION_BYTES, TARGET_ORIENTATION_BYTES};
 pub use qualification::{

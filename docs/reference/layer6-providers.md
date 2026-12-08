@@ -133,19 +133,26 @@ complete after credential-header redaction.
 `review run --agent-route route.json` asks each question in one session on
 an agent runtime instead of in provider requests
 (`contracts/agent-route-v1.schema.json`). The runtime reaches its model on
-its own login, so no key is configured in EA. The runtimes are Claude Code
-(`claude_code`), where a Claude subscription login works, and OpenCode
-(`opencode`), which names its model `provider/model` and uses the
-providers the operator has logged in to. `--agent-executable` names the
-runtime's binary (default `claude` or `opencode` on `PATH`).
+its own login, so no key is configured in EA. The runtimes are:
+
+- Claude Code (`claude_code`), where a Claude subscription login works;
+- OpenCode (`opencode`), which names its model `provider/model` and uses
+  the providers the operator has logged in to;
+- Mistral Vibe (`vibe`), which names its model as Vibe's model catalog
+  does (`deepseek-v4-1-flash-1017`). Vibe runs on the operator's Mistral
+  key, which EA passes to it from its own `MISTRAL_API_KEY`, since a Vibe
+  plan's usage is served only to Vibe itself.
+
+`--agent-executable` names the runtime's binary (default `claude`,
+`opencode`, or `vibe` on `PATH`).
 
 EA serves the question's tools on a loopback MCP endpoint over HTTP, and
 each session's calls must carry its own random bearer token. Each call is
-validated and answered as on the direct route. Either runtime starts in an
+validated and answered as on the direct route. Each runtime starts in an
 empty directory, with an environment that holds only `HOME`, `PATH`,
-`USER`, and `LANG`, and with EA's instructions as its system prompt. Each
-runtime still adds its own short preamble and an environment note to that
-prompt.
+`USER`, and `LANG` (and, for Vibe, its key and EA's token), and with EA's
+instructions as its system prompt. Claude Code and OpenCode still add their
+own short preamble and an environment note to that prompt.
 
 - **Claude Code.** Each session runs
   `claude -p --restricted --tools "" --strict-mcp-config` and keeps no
@@ -180,11 +187,27 @@ prompt.
   - **Watching and cleanup.** The question's session is watched on the
     server's event stream. Both sessions are deleted from the operator's
     OpenCode database when the question ends.
+- **Mistral Vibe.** Each question runs `vibe --prompt-file` headless, with
+  its own Vibe home whose whole config EA writes. The config holds EA's
+  MCP server, with the token read from the environment rather than
+  written, and EA's tools enabled and always allowed. It sets the `ask`
+  policy for everything else and turns off project context, connectors,
+  telemetry, and update checks.
+  - **Built-in tools.** Vibe offers its built-in tools whatever the config
+    says, and a headless session cannot approve them, so the `ask` policy
+    refuses every call to one. EA's instructions end with a note saying so
+    (the same words open the baseline arms' Vibe sessions). Vibe's tool
+    lookup, which lists tools and reads nothing, is allowed.
+  - **Outcome.** The session's export gives its usage and outcome. Vibe
+    only warns when an MCP server does not connect, and EA fails the
+    session on that warning.
 
 A session's files go in `<output>.sessions/`, or in a temporary directory
 when there is no `--output`. For Claude Code these are the MCP config
 (mode 0600, deleted when the session ends), the system prompt, and the
 stream-json log. For OpenCode they are the server's log and the event log.
+For Vibe they are the Vibe home, the prompts, the streaming log, Vibe's
+stderr, and its export.
 Patch checks leave this directory out.
 
 EA cannot see the runtime's model requests, so a question is bounded by
@@ -196,11 +219,12 @@ the review:
 - it fails, exits without a result, or fails its preflight;
 - EA's server does not connect;
 - the runtime offers a tool that is not EA's, or a call to one returns
-  without an error.
+  without an error (Vibe's built-in tools, which it always offers, stop
+  the review only if one runs).
 
 A call to a tool the runtime does not offer is refused by the runtime and
 is not counted. The record has one call per session, with the runtime's
-reported usage, target `claude_code` or `opencode` and the route's model,
+reported usage, target `claude_code`, `opencode`, or `vibe` and the route's model,
 and a finish reason (`answered`, `ended`, `spent`, `timed_out`, `silent`,
 `foreign_tool`, or `failed`). Hosted-review consent is required as for any
 hosted route. `review qualify --agent-route` checks such runs against

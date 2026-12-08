@@ -21,7 +21,7 @@ use auditor_review::{
     AgentRuntime, AgentRuntimeKind, ClaudeCodeRuntime, EngineeringReview, HostedConsent,
     HttpTransport, OpencodeRuntime, QuestionTemplateBundle, RecommendationChecker, RepositoryView,
     ReviewBrief, ReviewPromptBundleV2, ReviewRoute, ReviewRoutesV2, ReviewSetup,
-    TranscriptRecorder, DEFAULT_PATCH_CHECKS,
+    TranscriptRecorder, VibeRuntime, DEFAULT_PATCH_CHECKS, VIBE_LOGIN,
 };
 use auditor_scan::{PatchChecker, TestCommand};
 use serde_json::Value;
@@ -279,6 +279,11 @@ impl Routes {
                     AgentRuntimeKind::Opencode => Box::new(OpencodeRuntime {
                         executable: executable("opencode"),
                         work_dir: work_dir.clone(),
+                    }),
+                    AgentRuntimeKind::Vibe => Box::new(VibeRuntime {
+                        executable: executable("vibe"),
+                        work_dir: work_dir.clone(),
+                        login: std::env::var_os(VIBE_LOGIN),
                     }),
                 };
                 Self::Agent(route, runtime, work_dir)

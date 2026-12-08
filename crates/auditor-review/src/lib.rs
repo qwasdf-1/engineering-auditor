@@ -52,9 +52,9 @@ pub use reviewer::{
     RecordedReview, RepositoryView, RetrievalBudget, RetrievalHost, RetrievalOutcome,
     RetrievalRecord, ReviewCall, ReviewQualification, ReviewRoute, ReviewSetup, RunQualification,
     ScoreCheck, SetAside, Spend, StabilityPolicy, StabilityResult, SubjectVerdict, UsefulnessItem,
-    UsefulnessScores, UsefulnessSheet, UsefulnessStatus, UsefulnessSummary,
+    UsefulnessScores, UsefulnessSheet, UsefulnessStatus, UsefulnessSummary, VibeRuntime,
     AGENT_ROUTE_SCHEMA_VERSION, DEFAULT_PATCH_CHECKS, ENGINEERING_REVIEW_SCHEMA_VERSION,
     MINIMUM_ORIENTATION_BYTES, QUESTION_SCHEMA_VERSION, QUESTION_TEMPLATE_BUNDLE_SCHEMA_VERSION,
     RETRIEVAL_TOOL_NAMES, REVIEW_QUALIFICATION_SCHEMA_VERSION, TARGET_ORIENTATION_BYTES,
-    USEFULNESS_SHEET_SCHEMA_VERSION,
+    USEFULNESS_SHEET_SCHEMA_VERSION, VIBE_LOGIN,
 };

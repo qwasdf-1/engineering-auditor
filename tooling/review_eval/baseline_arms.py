@@ -31,7 +31,8 @@ first-parent commits in the history window times current lines), compared
 with EA's own.
 
 A model named `provider/model` is asked on OpenCode instead, restricted the
-same way (opencode_session.py).
+same way (opencode_session.py); one named `vibe/model`, on Mistral Vibe
+through a read-only MCP server (vibe_session.py, repo_mcp.py).
 
 Records go to $EA_ECOSYSTEM_CACHE/review-baselines/<label>/<arm>/<id>/
 run-<n>.json, with each answer, its tokens, tool calls, seconds, and
@@ -56,7 +57,7 @@ if __package__ in (None, ""):
 from tooling.ecosystem.run import REPO_ROOT, cache_root  # noqa: E402
 from tooling.ecosystem.review_inputs import (  # noqa: E402
     fetch_commit, fetch_window, write_json)
-from tooling.review_eval import opencode_session  # noqa: E402
+from tooling.review_eval import opencode_session, vibe_session  # noqa: E402
 from tooling.review_eval.claude_session import (  # noqa: E402
     QUESTION_SECONDS, TOOLS, ask_session, command, session_arguments)
 
@@ -197,13 +198,18 @@ def questions(record: dict, names: SubjectNames) -> list:
     return asked
 
 
-def opening(arm: str, ea: Path, window_days: int) -> str:
+def opening(arm: str, ea: Path, window_days: int, model: str = "") -> str:
     note = REPORT_NOTE.format(ea=ea, days=window_days) if arm == "report" else ""
-    return f"{PREAMBLE}\n\n{note}".rstrip() + "\n\n"
+    text = f"{PREAMBLE}\n\n{note}".rstrip() + "\n\n"
+    # Vibe offers built-in tools it refuses, and arm 1 is told so too.
+    return text + vibe_session.TOOLS_NOTE if runtime(model) == "vibe" else text
 
 
 def runtime(model: str) -> str:
-    """OpenCode names a model `provider/model`; Claude Code names it alone."""
+    """Vibe's models are named `vibe/model`, OpenCode's `provider/model`, and
+    Claude Code's alone."""
+    if model.startswith(vibe_session.PREFIX):
+        return "vibe"
     return "opencode" if "/" in model else "claude_code"
 
 
@@ -271,7 +277,7 @@ def ask_repository(args: argparse.Namespace, repository: str) -> list:
         stage_report(args.auditor.resolve(), source, ea)
     run_spec = {"label": label, "arm": arm, "repository": repository, "model": model,
                 "commit": inputs["commit"], "asked": asked, "out": out, "ea": ea,
-                "first": opening(arm, ea, inputs["window_days"]),
+                "first": opening(arm, ea, inputs["window_days"], model),
                 "checkout": cache_root() / "review-checkouts" / f"baseline-{arm}-{repository}"}
     written = []
     try:
@@ -307,10 +313,11 @@ def ask_run(run_spec: dict, run: int) -> Path:
                     else f"run-{run}.attempt-{attempt}.stream.jsonl")
     started = int(time.time())
     first = "" if kept else run_spec["first"]
-    if runtime(run_spec["model"]) == "opencode":
-        spec = opencode_session.Session(run_spec["model"], run_spec["checkout"], run_spec["ea"],
-                                        stream, QUESTION_SECONDS)
-        entries = kept + opencode_session.ask_session(spec, asked[len(kept):], first, kept)
+    if runtime(run_spec["model"]) in ("opencode", "vibe"):
+        module = opencode_session if runtime(run_spec["model"]) == "opencode" else vibe_session
+        spec = module.Session(run_spec["model"], run_spec["checkout"], run_spec["ea"], stream,
+                              QUESTION_SECONDS)
+        entries = kept + module.ask_session(spec, asked[len(kept):], first, kept)
     else:
         arguments = command(run_spec["model"], run_spec["ea"], session=session_arguments(kept))
         entries = kept + ask_session(arguments, run_spec["checkout"], asked[len(kept):], first,

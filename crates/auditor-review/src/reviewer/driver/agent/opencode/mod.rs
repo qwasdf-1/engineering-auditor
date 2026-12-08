@@ -28,11 +28,10 @@ use reqwest::blocking::{Client, Response};
 use reqwest::Method;
 use serde_json::{json, Value};
 
+use super::process::{minimal_environment, spawn_logged, SessionDirectory};
 use super::{token, AgentEvents, AgentLaunch, AgentRuntime, AgentSession, TICK};
 use crate::Usage;
 
-/// The environment OpenCode keeps; its login lives under `HOME`.
-const KEPT_ENVIRONMENT: [&str; 4] = ["HOME", "PATH", "USER", "LANG"];
 /// What OpenCode is told to leave out, besides the config EA gives it.
 const DISABLED: [&str; 3] = [
     "OPENCODE_DISABLE_PROJECT_CONFIG",
@@ -108,7 +107,7 @@ impl AgentRuntime for OpencodeRuntime {
             session: session.clone(),
             tools: ours,
             log: files.events.clone(),
-            stderr: files.stderr.clone(),
+            stderr: files.session.stderr.clone(),
             others: BTreeMap::new(),
         };
         thread::spawn(move || reader.read(stream, &opened));
@@ -163,39 +162,27 @@ fn rules(server: &str) -> Value {
 
 /// One question's directory and logs.
 struct SessionFiles {
-    /// The server's empty working directory.
-    directory: PathBuf,
+    session: SessionDirectory,
     /// An empty config directory, in place of the operator's.
     config: PathBuf,
     /// EA's plugin package.
     plugin: PathBuf,
     stdout: PathBuf,
-    stderr: PathBuf,
     events: PathBuf,
 }
 
 impl SessionFiles {
     fn make(work_dir: &Path, question_id: &str) -> Result<Self, String> {
-        let name = question_id
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect::<String>();
-        let base = work_dir.join(name);
+        let session =
+            SessionDirectory::make(work_dir, question_id, "OpenCode", &["config", "plugin"])?;
         let files = Self {
-            directory: base.join("cwd"),
-            config: base.join("config"),
-            plugin: base.join("plugin"),
-            stdout: base.join("serve.log"),
-            stderr: base.join("stderr.log"),
-            events: base.join("events.jsonl"),
+            config: session.path("config"),
+            plugin: session.path("plugin"),
+            stdout: session.path("serve.log"),
+            events: session.path("events.jsonl"),
+            session,
         };
-        let made = |error: std::io::Error| format!("the OpenCode session's files: {error}");
-        for directory in [&files.directory, &files.config, &files.plugin] {
-            if directory.exists() {
-                fs::remove_dir_all(directory).map_err(made)?;
-            }
-            fs::create_dir_all(directory).map_err(made)?;
-        }
+        let made = |error| files.session.error(error);
         fs::write(files.plugin.join("index.ts"), PLUGIN).map_err(made)?;
         fs::write(files.plugin.join("package.json"), PLUGIN_PACKAGE).map_err(made)?;
         Ok(files)
@@ -221,26 +208,18 @@ impl Server {
         preflight: preflight::Provider,
     ) -> Result<Self, String> {
         let password = token()?;
-        let stderr = fs::File::create(&files.stderr)
-            .map_err(|error| format!("OpenCode's log could not be made: {error}"))?;
-        let mut child =
-            Command::new(executable)
-                .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
-                .current_dir(&files.directory)
-                .env_clear()
-                .envs(KEPT_ENVIRONMENT.iter().filter_map(|name| {
-                    std::env::var_os(name).map(|value| (name.to_string(), value))
-                }))
-                .envs(DISABLED.map(|name| (name, "1")))
-                .env("XDG_CONFIG_HOME", &files.config)
-                .env("OPENCODE_CONFIG_CONTENT", config.to_string())
-                .env("OPENCODE_SERVER_PASSWORD", &password)
-                .envs(environment.iter().copied())
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(stderr)
-                .spawn()
-                .map_err(|error| format!("OpenCode did not start: {error}"))?;
+        let mut command = Command::new(executable);
+        minimal_environment(&mut command)
+            .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
+            .current_dir(&files.session.directory)
+            .envs(DISABLED.map(|name| (name, "1")))
+            .env("XDG_CONFIG_HOME", &files.config)
+            .env("OPENCODE_CONFIG_CONTENT", config.to_string())
+            .env("OPENCODE_SERVER_PASSWORD", &password)
+            .envs(environment.iter().copied())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped());
+        let mut child = spawn_logged(&mut command, &files.session.stderr, "OpenCode")?;
         let port = child
             .stdout
             .take()
@@ -364,7 +343,7 @@ fn listening(stdout: impl Read + Send + 'static, files: &SessionFiles) -> Result
         Ok(Ok(port)) => Ok(port),
         _ => Err(format!(
             "OpenCode did not start; see {}",
-            files.stderr.display()
+            files.session.stderr.display()
         )),
     }
 }
