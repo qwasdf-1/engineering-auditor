@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "bundle_version": 3,
+  "bundle_version": 4,
   "templates": [
     {
       "kind": "hotspot_assessment",
@@ -52,19 +52,19 @@
     },
     {
       "kind": "unreported_defects",
-      "version": 1,
+      "version": 2,
       "max_questions": 1,
       "max_subjects": 10,
-      "question": "The earlier answers judged these files risky or found a shared root cause in these symbols. Read their code and look for defects the scan did not report: wrong results, unhandled failures, races, leaks, broken invariants. Record each one as an unreported_defect claim that cites the source span you read and gives its failure_scenario: the inputs or state that make the code fail, and the wrong outcome. Report only what the code shows, not a style preference or a risk you cannot tie to a failure. Finding none is a valid answer: answer with no claims. Do not recommend fixes here; the plan does.",
+      "question": "The earlier answers judged these files risky or found a shared root cause in these symbols. Read their code and look for defects the scan did not report: wrong results, unhandled failures, races, leaks, broken invariants. Record each one as an unreported_defect claim that cites the source span you read and gives its failure_scenario: the inputs or state that make the code fail, and the wrong outcome. Report only what the code shows, not a style preference or a risk you cannot tie to a failure. An earlier answer's claim is a lead, not a finding: before a defect rests on one, read the code it cites yourself, and leave the defect out if the code does not bear it out. Finding none is a valid answer: answer with no claims. Do not recommend fixes here; the plan does.",
       "claim_slots": ["unreported_defect"],
       "recommendation_families": []
     },
     {
       "kind": "remediation_plan",
-      "version": 3,
+      "version": 4,
       "max_questions": 1,
       "max_subjects": 0,
-      "question": "Using the earlier answers and the findings, write an ordered plan. Each step is one recommendation that resolves findings, unreported_defect claims from earlier answers (by claim ID), or both; its premises may be your claims here or claims from the earlier answers. Place every earlier recommendation exactly once: adopt it into a step by ID (a step may adopt several and merge them), or list it in set_aside as deferred or dropped with a reason. A step may also be new. Rank every step in the order to carry them out. A step with a patch is checked by applying it and scanning again, which cannot verify an unreported defect, so a step that fixes one carries no patch. Prefer few steps that matter over many small ones, and defer what the evidence does not justify. Moving repeated work to a wider owner is a lifecycle_reownership step, justified only where its inputs do not change between repetitions, no consumer needs a fresh result, and keeping it longer retains nothing it should release; name the alternative you rejected.",
+      "question": "Using the earlier answers and the findings, write an ordered plan. Each step is one recommendation that resolves findings, unreported_defect claims from earlier answers (by claim ID), or both; its premises may be your claims here or claims from the earlier answers. Earlier answers can be wrong: before a step adopts a recommendation or rests on an earlier claim or unreported_defect, read the code it cites, and if the code does not bear it out, do not adopt it or build on it; set the recommendation aside as dropped, with what the code shows as the reason. Place every earlier recommendation exactly once: adopt it into a step by ID (a step may adopt several and merge them), or list it in set_aside as deferred or dropped with a reason. A step may also be new. Rank every step in the order to carry them out. A step with a patch is checked by applying it and scanning again, which cannot verify an unreported defect, so a step that fixes one carries no patch. Prefer few steps that matter over many small ones, and defer what the evidence does not justify. Moving repeated work to a wider owner is a lifecycle_reownership step, justified only where its inputs do not change between repetitions, no consumer needs a fresh result, and keeping it longer retains nothing it should release; name the alternative you rejected.",
       "claim_slots": ["required_ordering", "proportionality", "deferral"],
       "recommendation_families": [
         "lifecycle_reownership",

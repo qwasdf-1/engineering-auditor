@@ -154,7 +154,11 @@ tool, so a reviewer that reads until its budget runs out still answers.
   adopted by a step (`adopted_recommendation_ids`; the step takes the
   adopted content, joined where it adopts several, and what it sends adds
   to or overrides it) or set aside as `deferred` or `dropped` with a
-  reason. A step may also be new;
+  reason. A step may also be new. The plan and the defect search are
+  asked to re-read the code behind an earlier claim or recommendation
+  before they build on it, and to drop one the code does not bear out
+  (`dropped` covers a premise that does not hold), so one misreading is
+  not carried through the later answers;
 - seen code: every finding a recommendation resolves that has a line must
   lie in a source span the review has shown, by a read or in a question.
   The rejection names the unread lines and brings their source, which is

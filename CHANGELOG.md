@@ -179,6 +179,12 @@
 
 ### Changed
 
+- The defect search and the plan (question templates bundle 4: defect
+  search v2, plan v4) now re-read the code behind an earlier claim or
+  recommendation before building on it, and the plan drops one the code
+  does not bear out instead of adopting it. In blind judging, one
+  misread claim was carried into the defects and the plan, counting as
+  two or three wrong items.
 - A rejected answer names what to fix: a set-aside item with an ID that is
   not one gives its index and value, and a recommendation's benefit or
   verification step gives its index and the empty field or the unknown

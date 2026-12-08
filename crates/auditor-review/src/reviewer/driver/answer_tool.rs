@@ -105,7 +105,7 @@ pub(super) fn answer_tool(question: &Question, reproduces: bool) -> ToolSpec {
             "items": object(
                 json!({
                     "recommendation_id": text("An earlier answer's recommendation ID that no step adopts."),
-                    "disposition": described(DISPOSITIONS.map(String::from).to_vec(), "deferred: worth doing, not now; dropped: not worth doing."),
+                    "disposition": described(DISPOSITIONS.map(String::from).to_vec(), "deferred: worth doing, not now; dropped: not worth doing, or its premise does not hold in the code."),
                     "reason": text("Why."),
                 }),
                 &["recommendation_id", "disposition", "reason"],
