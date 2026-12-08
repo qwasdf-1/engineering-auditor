@@ -78,6 +78,12 @@ arms ran on, splits each sheet into claims and recommendations and
 pre-labels them with the [rubric](#usefulness-rubric), checking against the
 code and the scan's report. The operator confirms disputed items and a
 sample of the rest before the arms are unblinded.
+A rerun of arm 1 alone (after a fix to the review, say) is scored against
+an earlier run's baselines with `sheets --baselines-from <label>`: only the
+rerun's reviews are sheeted and judged, the earlier run's bare and report
+labels are reused, and the two runs must have scanned the same commit into
+a byte-identical report. Such a rerun is reported as its own trial, beside
+the run it reuses, not in place of it.
 
 Hotspot discovery is measured alongside, without gating anything. The bare
 model, with read-only `git log`, `git show`, `git shortlog`, and `wc`, is

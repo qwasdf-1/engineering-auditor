@@ -1,7 +1,13 @@
+import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from tooling.review_eval.baseline_arms import SubjectNames
-from tooling.review_eval.blind_review import Citations, items_of, render_ea, sheet, useful
+from tooling.review_eval.blind_review import (
+    Citations, items_of, render_ea, reviews, sheet, summarize, use_baselines_from, useful)
 
 MAP = {
     "files": [{"id": "file:a", "path": "src/a.rs"}],
@@ -86,6 +92,41 @@ class BlindReviewTest(unittest.TestCase):
         self.assertTrue(useful(item))
         self.assertFalse(useful({**item, "novelty": "restates"}))
         self.assertFalse(useful({**item, "correct": False}))
+
+    def test_a_rerun_of_arm_one_is_scored_against_the_earlier_baselines(self):
+        item = {"correct": True, "specific": True, "actionable": True, "novelty": "adds_detail"}
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(
+                os.environ, {"EA_ECOSYSTEM_CACHE": root}):
+            def put(path, value):
+                path = Path(root, path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(value))
+
+            for label in ("old", "new"):
+                put(f"review-inputs/{label}/r/inputs.json", {"commit": "c1"})
+                put(f"review-inputs/{label}/r/audit.json", REPORT)
+                put(f"review-inputs/{label}/r/review-1.json", {"spend": {
+                    "input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1,
+                    "requests": 1}})
+                put(f"review-baselines/{label}/blind/labels/r/A.json", {"items": [item]})
+            put("review-baselines/old/bare/r/run-1.json", {})
+            put("review-baselines/old/blind/labels/r/B.json", {"items": [item, item]})
+            put("review-baselines/old/blind/keys/r.json", {
+                "A": {"arm": "ea", "run": 1, "record": f"{root}/review-inputs/old/r/review-1.json"},
+                "B": {"arm": "bare", "run": 1, "record": f"{root}/review-baselines/old/bare/r/run-1.json"}})
+            put("review-baselines/new/blind/keys/r.json", {
+                "A": {"arm": "ea", "run": 1, "record": f"{root}/review-inputs/new/r/review-1.json"}})
+            put("review-baselines/new/bare/r/run-1.json", {})
+            self.assertEqual(len(reviews("new", "r")), 2)
+            use_baselines_from("new", "old", ["r"])
+            self.assertEqual([arm for arm, _, _ in reviews("new", "r")], ["ea"])
+            with mock.patch("tooling.review_eval.blind_review.cost", return_value={}):
+                arms = summarize("new", ["r"])
+            self.assertEqual((arms["ea"]["reviews"], arms["ea"]["items"], arms["bare"]["items"]),
+                             (1, 1, 2))
+            put("review-inputs/new/r/inputs.json", {"commit": "c2"})
+            with self.assertRaises(SystemExit):
+                use_baselines_from("new", "old", ["r"])
 
 
 if __name__ == "__main__":

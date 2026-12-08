@@ -14,11 +14,15 @@ usefulness rubric (layer6-evaluation.md): it splits the answer into items
 and its novelty against EA's report, reading the checkout and the report to
 check. The operator confirms disputed items and a sample of the rest.
 
-  sheets  --label L [--only ID ...] [--seed 7]
+  sheets  --label L [--only ID ...] [--seed 7] [--baselines-from B]
   judge   --label L [--only ID ...] [--model claude-opus-5-5]
   summary --label L [--only ID ...]
 
 Everything goes to $EA_ECOSYSTEM_CACHE/review-baselines/<label>/blind/.
+With --baselines-from, only L's arm 1 is sheeted and judged; the bare and
+report arms, their labels, and the staged scan are B's, already judged there
+(a rerun of arm 1 against the same baselines). L and B must have scanned the
+same commit into the same report.
 """
 
 import argparse
@@ -199,6 +203,27 @@ def blind_root(label: str) -> Path:
     return cache_root() / "review-baselines" / label / "blind"
 
 
+def baselines_label(label: str) -> str:
+    """The label whose bare and report arms this label's arm 1 is scored against."""
+    path = blind_root(label) / "baselines.json"
+    return json.loads(path.read_text())["from"] if path.exists() else label
+
+
+def use_baselines_from(label: str, baselines: str, repositories: list) -> None:
+    """Scores `label`'s arm 1 against `baselines`' arms, which must have seen the same scan."""
+    for repository in repositories:
+        ours, theirs = (cache_root() / "review-inputs" / name / repository
+                        for name in (label, baselines))
+        commits = [json.loads((root / "inputs.json").read_text())["commit"]
+                   for root in (ours, theirs)]
+        if commits[0] != commits[1] or (ours / "audit.json").read_bytes() != (
+                theirs / "audit.json").read_bytes():
+            raise SystemExit(f"{repository}: {label} and {baselines} scanned different "
+                             f"commits or reports")
+    blind_root(label).mkdir(parents=True, exist_ok=True)
+    write_json(blind_root(label) / "baselines.json", {"from": baselines})
+
+
 def repository_inputs(label: str, repository: str):
     source = cache_root() / "review-inputs" / label / repository
     names = SubjectNames(json.loads(next(source.glob("audit.repository-map.*.json")).read_text()),
@@ -208,13 +233,13 @@ def repository_inputs(label: str, repository: str):
 
 def reviews(label: str, repository: str):
     """(arm, run, record path) of every finished review of the repository."""
-    source, _ = repository_inputs(label, repository)
+    source = cache_root() / "review-inputs" / label / repository
     found = []
     for run in (1, 2):
         path = source / f"review-{run}.json"
         if path.exists() and not json.loads(path.read_text(encoding="utf-8")).get("stopped"):
             found.append(("ea", run, path))
-    for arm in ("bare", "report"):
+    for arm in ("bare", "report") if baselines_label(label) == label else ():
         for run in (1, 2):
             path = cache_root() / "review-baselines" / label / arm / repository / f"run-{run}.json"
             if path.exists():
@@ -272,7 +297,8 @@ def judge_repository(label: str, repository: str, model: str) -> int:
     pending = [path for path in sheets if not judged(out / f"{path.stem}.json")]
     if not pending:
         return 0
-    ea = cache_root() / "review-baselines" / label / "report" / repository / "ea"
+    ea = (cache_root() / "review-baselines" / baselines_label(label) / "report" / repository
+          / "ea")
     if not (ea / "report.md").exists():
         raise SystemExit(f"{repository}: no staged scan in {ea}; run the report arm first")
     checkout = cache_root() / "review-checkouts" / f"blind-judge-{repository}"
@@ -317,10 +343,15 @@ def cost(arm: str, record: dict) -> dict:
 
 def summarize(label: str, repositories: list) -> dict:
     arms = {}
-    for repository in repositories:
-        key = json.loads((blind_root(label) / "keys" / f"{repository}.json").read_text())
+    baselines = baselines_label(label)
+    sources = [label] + ([baselines] if baselines != label else [])
+    for repository, source in ((repository, source) for repository in repositories
+                               for source in sources):
+        key = json.loads((blind_root(source) / "keys" / f"{repository}.json").read_text())
         for letter, entry in key.items():
-            labels = blind_root(label) / "labels" / repository / f"{letter}.json"
+            if source != label and entry["arm"] == "ea":
+                continue
+            labels = blind_root(source) / "labels" / repository / f"{letter}.json"
             items = json.loads(labels.read_text())["items"] if labels.exists() else None
             record = json.loads(Path(entry["record"]).read_text(encoding="utf-8"))
             arm = arms.setdefault(entry["arm"], {"reviews": 0, "unjudged": 0, "items": 0,
@@ -354,10 +385,13 @@ def main(argv=None) -> int:
         command_parser.add_argument("--only", nargs="+", required=True)
         if name == "sheets":
             command_parser.add_argument("--seed", type=int, default=7)
+            command_parser.add_argument("--baselines-from", metavar="LABEL")
         if name == "judge":
             command_parser.add_argument("--model", default="claude-opus-5-5")
     args = parser.parse_args(argv)
     if args.command == "sheets":
+        if args.baselines_from:
+            use_baselines_from(args.label, args.baselines_from, args.only)
         for repository in args.only:
             key = make_sheets(args.label, repository, args.seed)
             print(f"{repository}: {len(key)} sheets")

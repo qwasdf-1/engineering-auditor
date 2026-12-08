@@ -209,6 +209,10 @@
   keeps its answers and forks its session at the last one, and every
   earlier record is kept beside it. A refused hotspot-discovery run is now
   asked again instead of passing as finished.
+- A rerun of the review alone can be scored against an earlier run's
+  baselines (`blind_review.py sheets --baselines-from`): only the rerun's
+  reviews are sheeted and judged, and both runs must have scanned the same
+  commit into the same report.
 - A review's provider budget holds one question budget of requests for
   each of the defect search and the plan until they are asked (24 each on
   the live routes, within the same 132), so earlier questions cannot spend
