@@ -594,6 +594,11 @@
 
 ### Fixed
 
+- The remediation plan saw only the top recommendations of each earlier
+  answer once the earlier answers passed 24 KiB, yet had to place every
+  one, so it set the unseen ones aside as not shown. Earlier
+  recommendations are now always shown whole; claims and verdicts are cut
+  to fit.
 - `source_duplicate_detection` dropped real copies as sync and async twins
   when the functions had no name of their own: an arrow function or
   function expression, and every C and C++ function (whose name is in its

@@ -38,12 +38,13 @@ pub(super) enum Item {
     /// Notes that cite nothing and are never cut.
     Notes { label: String, values: Vec<String> },
     /// Rows ranked most relevant first; `total` counts the rows the builder
-    /// left out before rendering.
+    /// left out before rendering. `whole` rows are never cut to fit.
     Rows {
         label: String,
         rows: Vec<Row>,
         total: usize,
         shown: usize,
+        whole: bool,
     },
     /// Repository source, which is shown whole or not at all.
     Source {
@@ -104,12 +105,33 @@ impl Item {
             shown: rows.len(),
             rows,
             total,
+            whole: false,
+        }
+    }
+
+    /// Every one of `rows`, never cut to fit: for rows the reader must act
+    /// on each of.
+    pub(super) fn whole_rows(
+        label: impl Into<String>,
+        rows: impl IntoIterator<Item = Row>,
+    ) -> Self {
+        let rows = rows.into_iter().collect::<Vec<_>>();
+        Self::Rows {
+            label: label.into(),
+            shown: rows.len(),
+            total: rows.len(),
+            rows,
+            whole: true,
         }
     }
 
     fn shrink(&mut self) -> bool {
         match self {
-            Self::Rows { shown, .. } if *shown > 1 => {
+            Self::Rows {
+                shown,
+                whole: false,
+                ..
+            } if *shown > 1 => {
                 *shown = (*shown * 3 / 4).max(1);
                 true
             }
@@ -212,6 +234,7 @@ impl BoundedDocument {
                             rows,
                             total,
                             shown,
+                            ..
                         } => {
                             let visible = &rows[..(*shown).min(rows.len())];
                             truncated |= visible.len() < rows.len();
@@ -317,6 +340,23 @@ mod tests {
         let added = rendered(vec![summary(), source]) - rendered(vec![summary()]);
         assert!(added <= bytes, "{added} > {bytes}");
         assert!(summary().source_bytes().is_none());
+    }
+
+    #[test]
+    fn whole_rows_stay_whole_while_other_rows_shrink() {
+        let mut sections = document(40).sections;
+        sections.push(Section::new(
+            "Kept",
+            vec![Item::whole_rows(
+                "Steps",
+                (0..6).map(|index| Row::new(format!("step {index}"), [format!("step:{index}")])),
+            )],
+        ));
+        let small = BoundedDocument::new("Test", sections)
+            .render(1536, "sha256:test")
+            .unwrap();
+        assert!(small.truncated);
+        assert!((0..6).all(|index| small.evidence_ids.contains(&format!("step:{index}"))));
     }
 
     #[test]

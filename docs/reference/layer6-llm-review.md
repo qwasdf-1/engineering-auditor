@@ -123,7 +123,9 @@ enclosing function or type, or ten lines either side of a finding outside
 one or inside one over 4 KiB, up to 4 KiB a span and 16 KiB a question,
 counting each span's label and IDs. A span over either limit is named, so
 the reviewer reads the lines it needs. The plan sees the earlier answers,
-with their claim IDs, within 24 KiB, so its steps can rest on them. The
+with their claim IDs, within 24 KiB, so its steps can rest on them; every
+earlier recommendation is shown, since the plan must place each, and only
+claims and verdicts are cut to fit. The
 hotspot and plan questions also offer `lifecycle_reownership` (repeated
 work moved to a wider owner).
 
