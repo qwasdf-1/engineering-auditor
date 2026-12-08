@@ -598,6 +598,16 @@
 
 ### Fixed
 
+- A Java import of a class that two modules both define resolved to
+  whichever path sorted first, so a shim importing its own
+  `RangerAuthorizationCoprocessor` got an edge into the module it wraps,
+  and the map showed a module cycle that is not there. An import now
+  resolves to the nearest file (its own module first), and never into
+  another module's tests or, from production code, into any tests, so a
+  wildcard import of an outside library's package no longer lands on a
+  test that shares the package name. A package split between a module's
+  main and test trees resolves to the main one. Class `NOC` and package
+  `Ca` counts change where they followed the wrong copy.
 - The remediation plan saw only the top recommendations of each earlier
   answer once the earlier answers passed 24 KiB, yet had to place every
   one, so it set the unseen ones aside as not shown. Earlier

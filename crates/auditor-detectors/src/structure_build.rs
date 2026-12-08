@@ -24,6 +24,7 @@ pub(super) fn build_structure_file(
         language: file.language.clone(),
         emittable: matches!(file.role, SourceRole::Production | SourceRole::Tooling)
             && !util::is_test_source_path(&file.relative),
+        test: file.role == SourceRole::Test || util::is_test_source_path(&file.relative),
         module: module_name(file, tree),
         function_metrics,
         references: collect_references(tree, &facts, &symbols),

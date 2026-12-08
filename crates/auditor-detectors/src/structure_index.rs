@@ -270,6 +270,9 @@ pub(crate) struct StructureFile {
     pub(crate) path: String,
     pub(crate) language: Language,
     pub(crate) emittable: bool,
+    /// Test code: a test role or a test path. Another module's tests are not
+    /// on a module's classpath, so a Java import never resolves into them.
+    pub(crate) test: bool,
     /// The name callers qualify this file's items with: the Go package, or the
     /// Rust or Python module. `None` for crate roots and entry points.
     pub(crate) module: Option<String>,

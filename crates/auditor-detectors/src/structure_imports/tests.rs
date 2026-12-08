@@ -212,3 +212,122 @@ fn a_rust_path_resolves_through_the_module_tree_the_files_imply() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_java_import_of_a_class_two_modules_define_resolves_in_the_importers_module() {
+    let root = root("java-duplicate");
+    let class = "package org.example.hook;\n\npublic class Coprocessor {}\n";
+    let importer = |package: &str| {
+        format!("package {package};\n\nimport org.example.hook.Coprocessor;\n\nclass Main {{\n    Coprocessor coprocessor;\n}}\n")
+    };
+    let files = vec![
+        file(
+            &root,
+            "agent/src/main/java/org/example/hook/Coprocessor.java",
+            Language::Java,
+            class,
+        ),
+        file(
+            &root,
+            "agent/src/main/java/org/example/app/Main.java",
+            Language::Java,
+            &importer("org.example.app"),
+        ),
+        file(
+            &root,
+            "shim/src/main/java/org/example/hook/Coprocessor.java",
+            Language::Java,
+            class,
+        ),
+        file(
+            &root,
+            "shim/src/main/java/com/example/legacy/Main.java",
+            Language::Java,
+            &importer("com.example.legacy"),
+        ),
+    ];
+    assert_eq!(
+        used(&files, "shim/src/main/java/com/example/legacy/Main.java"),
+        ["shim/src/main/java/org/example/hook/Coprocessor.java -> []"]
+    );
+    assert_eq!(
+        used(&files, "agent/src/main/java/org/example/app/Main.java"),
+        ["agent/src/main/java/org/example/hook/Coprocessor.java -> []"]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_java_import_never_resolves_into_another_modules_tests() {
+    let root = root("java-tests");
+    let importer = "package org.example.app;\n\nimport org.library.access.*;\n\nclass Main {\n    AccessHelperTest helper;\n}\n";
+    let files = vec![
+        file(
+            &root,
+            "agent/src/main/java/org/example/app/Main.java",
+            Language::Java,
+            importer,
+        ),
+        file(
+            &root,
+            "agent/src/test/java/org/example/app/MainTest.java",
+            Language::Java,
+            importer,
+        ),
+        file(
+            &root,
+            "shim/src/test/java/org/library/access/AccessHelperTest.java",
+            Language::Java,
+            "package org.library.access;\n\npublic class AccessHelperTest {}\n",
+        ),
+        file(
+            &root,
+            "shim/src/test/java/org/example/ShimTest.java",
+            Language::Java,
+            importer,
+        ),
+    ];
+    assert_eq!(
+        used(&files, "agent/src/main/java/org/example/app/Main.java"),
+        ["- -> []"]
+    );
+    assert_eq!(
+        used(&files, "agent/src/test/java/org/example/app/MainTest.java"),
+        ["- -> []"]
+    );
+    assert_eq!(
+        used(&files, "shim/src/test/java/org/example/ShimTest.java"),
+        ["shim/src/test/java/org/library/access/AccessHelperTest.java -> [shim/src/test/java/org/library/access/AccessHelperTest.java]"]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_java_test_wildcard_import_of_a_package_split_across_main_and_test_reaches_main() {
+    let root = root("java-split");
+    let files = vec![
+        file(
+            &root,
+            "core/src/main/java/org/example/engine/Engine.java",
+            Language::Java,
+            "package org.example.engine;\n\npublic class Engine {}\n",
+        ),
+        file(
+            &root,
+            "core/src/test/java/org/example/engine/EngineFixture.java",
+            Language::Java,
+            "package org.example.engine;\n\npublic class EngineFixture {}\n",
+        ),
+        file(
+            &root,
+            "core/src/test/java/org/example/service/ServiceTest.java",
+            Language::Java,
+            "package org.example.service;\n\nimport org.example.engine.*;\n\nclass ServiceTest {\n    Engine engine;\n}\n",
+        ),
+    ];
+    assert_eq!(
+        used(&files, "core/src/test/java/org/example/service/ServiceTest.java"),
+        ["core/src/main/java/org/example/engine/Engine.java -> [core/src/main/java/org/example/engine/Engine.java]"]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

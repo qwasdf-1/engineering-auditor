@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
@@ -11,6 +12,14 @@ pub(crate) fn resolve_imports(files: &mut [StructureFile]) {
         .iter()
         .map(|file| file.path.clone())
         .collect::<BTreeSet<_>>();
+    let java = files
+        .iter()
+        .filter(|file| file.path.ends_with(".java"))
+        .map(|file| JavaFile {
+            path: file.path.clone(),
+            test: file.test,
+        })
+        .collect::<Vec<_>>();
     let modules = RustModules::new(files, &known);
     let rust = files
         .iter()
@@ -34,13 +43,16 @@ pub(crate) fn resolve_imports(files: &mut [StructureFile]) {
             continue;
         }
         let go_module = file.go_module.clone();
-        let is_java = file.language == Language::Java;
+        let importer = (file.language == Language::Java).then(|| JavaFile {
+            path: file.path.clone(),
+            test: file.test,
+        });
         for import in &mut file.imports {
-            if is_java {
+            if let Some(importer) = &importer {
                 import.resolved_path = import
                     .canonical
                     .as_deref()
-                    .and_then(|canonical| resolve_java_import(canonical, &known));
+                    .and_then(|canonical| resolve_java_import(importer, canonical, &java));
                 continue;
             }
             import.resolved_path = import
@@ -87,33 +99,96 @@ fn resolve_go_package(
         .cloned()
 }
 
-/// A Java import resolves to the source file its package path names under any
+/// A Java source file, as an importer or a place an import can resolve to.
+struct JavaFile {
+    path: String,
+    test: bool,
+}
+
+/// A Java import resolves to the source file its package path names under a
 /// source root: `com.example.Model` to `../com/example/Model.java`, a static
 /// import to its class, and `com.example.*` to the package's first file.
-fn resolve_java_import(canonical: &str, known: &BTreeSet<String>) -> Option<String> {
-    let ends_with =
-        |path: &str, suffix: &str| path == suffix || path.ends_with(&format!("/{suffix}"));
+///
+/// When more than one module has the file, the one nearest the importer wins:
+/// its own module before a sibling (a shim and the module it wraps can both
+/// define `org.example.Coprocessor`). Test code is only on the classpath of
+/// its own module's tests, so an import never resolves into another module's
+/// tests or, from production code, into any tests; a wildcard import of an
+/// outside library's package then stays unresolved.
+fn resolve_java_import(importer: &JavaFile, canonical: &str, java: &[JavaFile]) -> Option<String> {
+    let ends_with = |path: &str, suffix: &str| {
+        path.strip_suffix(suffix)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+    };
+    let visible = |candidate: &&JavaFile| {
+        !candidate.test
+            || (importer.test && module_root(&candidate.path) == module_root(&importer.path))
+    };
     if let Some(package) = canonical.strip_suffix(".*") {
-        let directory = format!("{}/", package.replace('.', "/"));
-        return known
-            .iter()
-            .find(|path| {
-                path.ends_with(".java")
-                    && path
-                        .rsplit_once('/')
-                        .is_some_and(|(parent, _)| ends_with(&format!("{parent}/"), &directory))
-            })
-            .cloned();
+        let directory = package.replace('.', "/");
+        return nearest(
+            importer,
+            java.iter().filter(visible).filter(|candidate| {
+                candidate
+                    .path
+                    .rsplit_once('/')
+                    .is_some_and(|(parent, _)| ends_with(parent, &directory))
+            }),
+        );
     }
     let mut segments = canonical.split('.').collect::<Vec<_>>();
     while segments.len() > 1 {
         let suffix = format!("{}.java", segments.join("/"));
-        if let Some(path) = known.iter().find(|path| ends_with(path, &suffix)) {
-            return Some(path.clone());
+        let found = nearest(
+            importer,
+            java.iter()
+                .filter(visible)
+                .filter(|candidate| ends_with(&candidate.path, &suffix)),
+        );
+        if found.is_some() {
+            return found;
         }
         segments.pop();
     }
     None
+}
+
+/// The candidate in the importer's own module, then outside tests (a package
+/// split between a module's main and test trees is the main one), then
+/// sharing the most leading directories with the importer; among equals, the
+/// first by path.
+fn nearest<'a>(
+    importer: &JavaFile,
+    candidates: impl Iterator<Item = &'a JavaFile>,
+) -> Option<String> {
+    let module = module_root(&importer.path);
+    let shared = |path: &str| {
+        importer
+            .path
+            .split('/')
+            .zip(path.split('/'))
+            .take_while(|(left, right)| left == right)
+            .count()
+    };
+    candidates
+        .max_by_key(|candidate| {
+            (
+                module_root(&candidate.path) == module,
+                !candidate.test,
+                shared(&candidate.path),
+                Reverse(candidate.path.as_str()),
+            )
+        })
+        .map(|candidate| candidate.path.clone())
+}
+
+/// The build module a Java file belongs to: the directory above its `src`
+/// (Maven and Gradle layout), or `None` outside that layout.
+fn module_root(path: &str) -> Option<&str> {
+    if path.starts_with("src/") {
+        return Some("");
+    }
+    path.find("/src/").map(|end| &path[..end])
 }
 
 fn resolve_module(

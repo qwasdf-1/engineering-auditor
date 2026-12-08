@@ -117,6 +117,9 @@ and edge counts. The map contains:
   each of the package's files that declares a name the importer uses through
   it (`model.APIKey` reaches `model/api_key.go`), or to the package's first
   file when it names none (a blank import), with the import's line on each;
+  a Java import that several files match resolves to one in the importer's
+  own module, then outside tests, then the nearest, and never into another
+  module's tests or, from production code, into any tests;
 - `entry_points`: each `main`, `cli_command`, `http_handler`, `process_run`,
   or `signal_handler` with its file, line, symbol (null for a block, a
   lambda, or an unresolved handler), and a detail such as `GET /users`;
