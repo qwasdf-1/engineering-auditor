@@ -111,6 +111,42 @@ class OpencodeSessionTest(unittest.TestCase):
         self.assertEqual(second["args"][-3:], ["--session", "ses_old_fork", "answer three"])
         self.assertEqual(entries[1]["session_id"], "ses_old_fork")
 
+    def test_a_route_s_provider_is_configured_with_its_key_only_in_the_environment(self):
+        route = opencode_session.load_route(
+            Path(__file__).resolve().parents[1]
+            / "live_provider/opencode_meta_ember_agent_route_v1.json")
+        self.assertEqual(route["model"], "meta/muse-ember-1.1")
+        spec = opencode_session.Session(route["model"], self.temp, None,
+                                        self.temp / "run-1.stream.jsonl", 60, route["provider"],
+                                        "2999-12-31T23:59:59Z")
+        with mock.patch.dict(os.environ, {"META_MODEL_API_KEY": "k3y"}):
+            entries = opencode_session.ask_session(spec, [("hotspot", "answer one")], "", [])
+        self.assertEqual(entries[0]["status"], "answered")
+        call = self.calls()[0]
+        self.assertIn("META_MODEL_API_KEY", call["env"])
+        self.assertNotIn("k3y", call["config"])
+        meta = json.loads(call["config"])["provider"]["meta"]
+        self.assertEqual(meta["options"], {"baseURL": "https://api.meta.ai/v1",
+                                           "apiKey": "{env:META_MODEL_API_KEY}"})
+        self.assertIn("muse-ember-1.1", meta["models"])
+
+    def test_no_turn_starts_once_the_free_window_has_ended(self):
+        spec = opencode_session.Session("meta/muse-ember-1.1", self.temp, None,
+                                        self.temp / "run-1.stream.jsonl", 60, None,
+                                        "2026-01-01T00:00:00Z")
+        entries = opencode_session.ask_session(spec, [("hotspot", "answer one")], "", [])
+        self.assertEqual(entries[0]["status"], "failed")
+        self.assertIn("was free until 2026-01-01T00:00:00Z", entries[0]["error"])
+        self.assertFalse(self.log.exists())
+
+    def test_a_route_naming_a_training_variant_is_refused(self):
+        route = self.temp / "route.json"
+        route.write_text(json.dumps({"runtime": "opencode",
+                                     "model": "meta/muse-spark-1.3-contributor"}))
+        with self.assertRaises(SystemExit) as refused:
+            opencode_session.load_route(route)
+        self.assertIn("may train on", str(refused.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

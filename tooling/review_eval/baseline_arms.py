@@ -19,7 +19,7 @@ the agent route's (no user or project settings, instructions, or memory; a
 cleared environment) and offers only Read, Grep, and Glob.
 
   ask --label L --arm bare|report [--only ID ...] [--runs 2]
-      [--model claude-haiku-5-5] [--auditor PATH]
+      [--model claude-haiku-5-5 | --route ROUTE] [--auditor PATH]
   discover --label L --variant open|metric [--only ID ...] [--runs 2]
       [--model claude-haiku-5-5]
 
@@ -32,7 +32,9 @@ with EA's own.
 
 A model named `provider/model` is asked on OpenCode instead, restricted the
 same way (opencode_session.py); one named `vibe/model`, on Mistral Vibe
-through a read-only MCP server (vibe_session.py, repo_mcp.py).
+through a read-only MCP server (vibe_session.py, repo_mcp.py). `ask --route`
+takes the model from arm 1's OpenCode agent route, with the provider it
+names and its free window.
 
 Records go to $EA_ECOSYSTEM_CACHE/review-baselines/<label>/<arm>/<id>/
 run-<n>.json, with each answer, its tokens, tool calls, seconds, and
@@ -263,7 +265,10 @@ def stage_report(auditor: Path, source: Path, ea: Path) -> None:
 
 
 def ask_repository(args: argparse.Namespace, repository: str) -> list:
-    label, arm, runs, model = args.label, args.arm, args.runs, args.model
+    label, arm, runs = args.label, args.arm, args.runs
+    route = (opencode_session.load_route(args.route) if args.route
+             else {"model": args.model, "provider": None, "free_until": None})
+    model = route["model"]
     source = cache_root() / "review-inputs" / label / repository
     inputs = json.loads((source / "inputs.json").read_text(encoding="utf-8"))
     record = json.loads((source / "review-1.json").read_text(encoding="utf-8"))
@@ -281,6 +286,7 @@ def ask_repository(args: argparse.Namespace, repository: str) -> list:
     if ea:
         stage_report(args.auditor.resolve(), source, ea)
     run_spec = {"label": label, "arm": arm, "repository": repository, "model": model,
+                "provider": route["provider"], "free_until": route["free_until"],
                 "commit": inputs["commit"], "asked": asked, "out": out, "ea": ea,
                 "first": opening(arm, ea, inputs["window_days"], model),
                 "checkout": cache_root() / "review-checkouts" / f"baseline-{arm}-{repository}"}
@@ -320,8 +326,11 @@ def ask_run(run_spec: dict, run: int) -> Path:
     first = "" if kept else run_spec["first"]
     if runtime(run_spec["model"]) in ("opencode", "vibe"):
         module = opencode_session if runtime(run_spec["model"]) == "opencode" else vibe_session
-        spec = module.Session(run_spec["model"], run_spec["checkout"], run_spec["ea"], stream,
-                              QUESTION_SECONDS)
+        where = (run_spec["model"], run_spec["checkout"], run_spec["ea"], stream,
+                 QUESTION_SECONDS)
+        spec = (opencode_session.Session(*where, run_spec.get("provider"),
+                                         run_spec.get("free_until"))
+                if module is opencode_session else vibe_session.Session(*where))
         entries = kept + module.ask_session(spec, asked[len(kept):], first, kept)
     else:
         arguments = command(run_spec["model"], run_spec["ea"], session=session_arguments(kept))
@@ -438,7 +447,9 @@ def main(argv=None) -> int:
     ask.add_argument("--arm", choices=ARMS, required=True)
     ask.add_argument("--only", nargs="+", required=True)
     ask.add_argument("--runs", type=int, default=2)
-    ask.add_argument("--model", default="claude-haiku-5-5")
+    chosen = ask.add_mutually_exclusive_group()
+    chosen.add_argument("--model", default="claude-haiku-5-5")
+    chosen.add_argument("--route", type=Path, help="arm 1's OpenCode agent route")
     ask.add_argument("--auditor", type=Path, default=REPO_ROOT / "target" / "release" / "auditor")
     discover = sub.add_parser("discover")
     discover.add_argument("--label", required=True)

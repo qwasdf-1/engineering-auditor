@@ -12,6 +12,9 @@
   starting once its model is no longer free, and a model ID ending
   `-contributor` (Meta's train-on-your-content variants) is refused on any
   route.
+- `baseline_arms.py ask --route` takes the baselines' model from arm 1's
+  OpenCode agent route, with the provider it names (its key passed only to
+  OpenCode's environment) and its free window, past which no turn starts.
 - Mistral Vibe as an agent-route runtime (`"runtime": "vibe"`), on the
   operator's Mistral key in `MISTRAL_API_KEY`: each question runs
   `vibe --prompt-file` headless with a Vibe home whose whole config EA

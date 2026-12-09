@@ -37,7 +37,13 @@ EA's checks (the [route record](#route-qualification)):
    is on Mistral Vibe with the operator's Mistral key
    (`vibe_deepseek_flash_agent_route_v1.json`, and `vibe/deepseek-v4-1-flash-1017`
    for the baselines), since Mistral serves a Vibe plan only to Vibe itself.
-   Ranger's and zaproxy's partial OpenCode records are set aside, not mixed in. The operator reads the reviews and judges
+   Ranger's and zaproxy's partial OpenCode records are set aside, not mixed in.
+   The operator added a second floor model on 2026-12-09: Meta's Muse
+   Ember 1.1, in Standard mode (Meta does not train on it) and free until
+   11:59pm Pacific on 2026-12-15. It runs the same test as
+   `ember-floor-l6v9`, every arm on OpenCode through
+   `opencode_meta_ember_agent_route_v1.json`; the baselines take the
+   route's model, provider, and free window with `ask --route`. The operator reads the reviews and judges
    whether they are worth acting on; the [rubric](#usefulness-rubric)
    records that judgment against the usefulness thresholds. Coverage and
    stability are reported, not gated. The review must also beat the same

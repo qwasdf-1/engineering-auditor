@@ -8,6 +8,12 @@ user config, instructions, or Claude Code files, and an agent whose only
 tools are OpenCode's read, grep, glob, and list, with every other permission
 denied. The report arm may also read EA's staged scan, outside the checkout.
 
+A model the operator's OpenCode login does not reach is asked through the
+provider an agent route names (`load_route`), as arm 1 is: its key passes
+from this process's environment to OpenCode's, and the config names only
+the variable. The route's free window and its refusal of a train-on-your-
+content model hold here too: no turn starts once the window has ended.
+
 A resumed run forks the session after its last answered turn: OpenCode
 forks a whole session, so a refused turn's partial work, if any, stays in
 the fork, and the record says the run was resumed.
@@ -17,6 +23,7 @@ itself; a turn that still ends with an answer is answered, and its record
 counts the retries. An error event, or an exit without an answer, fails it.
 """
 
+import datetime
 import json
 import os
 import subprocess
@@ -36,23 +43,72 @@ def binary() -> str:
     return os.environ.get("EA_OPENCODE_BIN", str(Path.home() / ".opencode" / "bin" / "opencode"))
 
 
-def config(ea: Path | None) -> dict:
-    """The whole configuration: the read-only agent, and EA's scan readable
-    for the report arm."""
+TRAINING_VARIANT = "-contributor"
+
+
+def load_route(path: Path) -> dict:
+    """An OpenCode agent route's model, provider, and free window, checked as
+    EA checks them."""
+    route = json.loads(path.read_text(encoding="utf-8"))
+    model, provider = route.get("model", ""), route.get("provider")
+    if route.get("runtime") != "opencode":
+        raise SystemExit(f"{path}: the baseline arms take an OpenCode route")
+    if model.endswith(TRAINING_VARIANT):
+        raise SystemExit(f"{path}: `{model}` is a variant whose provider may train on "
+                         "the review's content")
+    if provider and not model.startswith(provider["id"] + "/"):
+        raise SystemExit(f"{path}: its model is not named `{provider['id']}/model`")
+    if route.get("free_until"):
+        free_until(route["free_until"])
+    return {"model": model, "provider": provider, "free_until": route.get("free_until")}
+
+
+def free_until(text: str) -> datetime.datetime:
+    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=datetime.timezone.utc)
+
+
+def closed(model: str, until: str | None) -> str | None:
+    """Why no turn may start now, if one may not: the model's free window ended."""
+    if until and datetime.datetime.now(datetime.timezone.utc) >= free_until(until):
+        return f"`{model}` was free until {until}; the route starts no question after that"
+    return None
+
+
+def config(ea: Path | None, provider: dict | None = None, model: str = "") -> dict:
+    """The whole configuration: the read-only agent, EA's scan readable for
+    the report arm, and the route's own provider if it names one."""
     permission = {"*": "deny", **{tool: "allow" for tool in TOOLS}}
     # A pattern for the directory itself, for listing it, and for what is in it.
     permission["external_directory"] = {str(ea): "allow", f"{ea}/**": "allow"} if ea else "deny"
-    return {"$schema": "https://opencode.ai/config.json", "autoupdate": False,
-            "share": "disabled", "snapshot": False, "instructions": [],
-            "agent": {AGENT: {"mode": "primary", "description": "Read-only reviewer",
-                              "tools": {"*": False, **{tool: True for tool in TOOLS}},
-                              "permission": permission}}}
+    whole = {"$schema": "https://opencode.ai/config.json", "autoupdate": False,
+             "share": "disabled", "snapshot": False, "instructions": [],
+             "agent": {AGENT: {"mode": "primary", "description": "Read-only reviewer",
+                               "tools": {"*": False, **{tool: True for tool in TOOLS}},
+                               "permission": permission}}}
+    if provider:
+        name = model.split("/", 1)[1]
+        whole["provider"] = {provider["id"]: {
+            "npm": "@ai-sdk/openai-compatible", "name": provider["id"],
+            "options": {"baseURL": provider["base_url"],
+                        "apiKey": "{env:%s}" % provider["api_key_env"]},
+            "models": {name: {"name": name, "tool_call": True, "reasoning": True,
+                              "limit": {"context": provider["context_tokens"],
+                                        "output": provider["max_output_tokens"]}}}}}
+    return whole
 
 
-def environment(config_dir: Path, ea: Path | None) -> dict:
+def environment(config_dir: Path, ea: Path | None, provider: dict | None = None,
+                model: str = "") -> dict:
     kept = {name: os.environ[name] for name in KEPT_ENVIRONMENT if name in os.environ}
-    return {**kept, **{name: "1" for name in DISABLED}, "XDG_CONFIG_HOME": str(config_dir),
-            "OPENCODE_CONFIG_CONTENT": json.dumps(config(ea))}
+    key = {}
+    if provider:
+        name = provider["api_key_env"]
+        if not os.environ.get(name, "").strip():
+            raise SystemExit(f"`{name}` is not set")
+        key = {name: os.environ[name]}
+    return {**kept, **key, **{name: "1" for name in DISABLED}, "XDG_CONFIG_HOME": str(config_dir),
+            "OPENCODE_CONFIG_CONTENT": json.dumps(config(ea, provider, model))}
 
 
 def turn_arguments(model: str, session: str | None, fork: bool, text: str) -> list:
@@ -128,6 +184,8 @@ class Session:
     ea: Path | None
     stream: Path
     seconds: int
+    provider: dict | None = None
+    free_until: str | None = None
 
 
 def ask_session(spec: Session, asked: list, first: str, kept: list) -> list:
@@ -136,7 +194,7 @@ def ask_session(spec: Session, asked: list, first: str, kept: list) -> list:
     stream = spec.stream
     config_dir = stream.with_suffix(".opencode-config")
     config_dir.mkdir(parents=True, exist_ok=True)
-    env = environment(config_dir, spec.ea)
+    env = environment(config_dir, spec.ea, spec.provider, spec.model)
     session = kept[-1]["session_id"] if kept else None
     fork = bool(kept)
     entries = []
@@ -145,6 +203,11 @@ def ask_session(spec: Session, asked: list, first: str, kept: list) -> list:
         for index, (kind, text) in enumerate(asked):
             message = (first if index == 0 else "") + text
             turn, started, code = Turn(), time.monotonic(), None
+            reason = closed(spec.model, spec.free_until)
+            if reason:
+                turn.errors.append(reason)
+                entries.append(turn.entry(kind, text, 0.0, None, ""))
+                break
             errors.flush()
             mark = errors.tell()
             with subprocess.Popen(turn_arguments(spec.model, session, fork, message), cwd=spec.cwd,
