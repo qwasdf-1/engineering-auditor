@@ -274,70 +274,129 @@ fn detector_section(report: &AuditReport) -> MarkdownSection {
     )
 }
 
+/// A finding's attribute that its detector's findings often share.
+type Attribute = (&'static str, fn(&Finding) -> String);
+
+/// What a detector's findings may share, in the order a reader wants it. A
+/// value every finding of the detector has is stated once, for the detector;
+/// one that varies stays on each finding.
+const ATTRIBUTES: [Attribute; 11] = [
+    ("Title", |finding| finding.title.clone()),
+    ("Category", |finding| finding.category.clone()),
+    ("Severity", |finding| finding.severity.as_str().to_string()),
+    ("Confidence", |finding| {
+        finding.confidence.as_str().to_string()
+    }),
+    ("Recommendation", |finding| finding.recommendation.clone()),
+    ("Language", |finding| finding.provenance.language.clone()),
+    ("Source role", |finding| {
+        finding.provenance.source_role.clone()
+    }),
+    ("Analysis method", |finding| {
+        finding.provenance.analysis_method.clone()
+    }),
+    ("Extractor version", |finding| {
+        finding.provenance.extractor_version.to_string()
+    }),
+    ("Origin", |finding| finding.provenance.origin.clone()),
+    ("Span precision", |finding| {
+        finding.provenance.span_precision.clone()
+    }),
+];
+
+/// Every finding, under its detector. The finding's identity map is left to
+/// the machine report: its ID is that map's digest, and only baselines match
+/// on the map itself.
 fn findings_section(report: &AuditReport) -> MarkdownSection {
+    let mut detectors: BTreeMap<&str, Vec<&Finding>> = BTreeMap::new();
+    for finding in &report.findings {
+        detectors
+            .entry(&finding.detector)
+            .or_default()
+            .push(finding);
+    }
+    let sections = detectors
+        .into_iter()
+        .map(|(detector, findings)| detector_findings(detector, &findings))
+        .collect();
     MarkdownSection::new(
         "Findings by Detector",
         vec![MarkdownField::new(
-            "Findings",
-            MarkdownValue::Items(report.findings.iter().map(finding_value).collect()),
+            "Detectors",
+            MarkdownValue::sections(sections),
         )],
     )
 }
 
-fn finding_value(finding: &Finding) -> MarkdownValue {
-    let locations = finding
+fn detector_findings(detector: &str, findings: &[&Finding]) -> MarkdownSection {
+    let (shared, varying): (Vec<Attribute>, Vec<Attribute>) =
+        ATTRIBUTES.into_iter().partition(|(_, value)| {
+            findings
+                .iter()
+                .all(|finding| value(finding) == value(findings[0]))
+        });
+    let mut fields: Vec<MarkdownField> = shared
+        .iter()
+        .map(|(label, value)| field(label, value(findings[0])))
+        .collect();
+    fields.push(MarkdownField::new(
+        "Findings",
+        MarkdownValue::fields(
+            findings
+                .iter()
+                .map(|finding| finding_field(finding, &varying))
+                .collect(),
+        ),
+    ));
+    MarkdownSection::new(format!("{detector} ({})", findings.len()), fields)
+}
+
+fn finding_field(finding: &Finding, varying: &[Attribute]) -> MarkdownField {
+    let locations: Vec<String> = finding
         .locations
         .iter()
         .map(|location| match location.line {
             Some(line) => format!("{}:{line}", location.path),
             None => location.path.clone(),
-        });
+        })
+        .collect();
+    let location = match locations.as_slice() {
+        [only] => field("Location", only),
+        _ => MarkdownField::new("Locations", MarkdownValue::list(locations)),
+    };
     let evidence = finding
         .evidence
         .iter()
-        .map(|(name, value)| MarkdownField::new(name, evidence_value(value)))
-        .collect();
-    let identity = finding
-        .identity
+        .map(|(name, value)| format!("{name}: {}", evidence_text(value)))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let mut fields: Vec<MarkdownField> = varying
         .iter()
-        .map(|(name, value)| field(name, value))
+        .map(|(label, value)| field(label, value(finding)))
         .collect();
-    MarkdownValue::fields(vec![
-        field("Finding ID", &finding.id),
-        field("Detector", &finding.detector),
-        field("Category", &finding.category),
-        field("Severity", finding.severity.as_str()),
-        field("Confidence", finding.confidence.as_str()),
-        MarkdownField::new("Locations", MarkdownValue::list(locations)),
-        field("Title", &finding.title),
+    fields.extend([
+        location,
         field("Message", &finding.message),
-        field("Recommendation", &finding.recommendation),
-        MarkdownField::new("Evidence", MarkdownValue::fields(evidence)),
-        MarkdownField::new("Identity", MarkdownValue::fields(identity)),
-        MarkdownField::new(
-            "Provenance",
-            MarkdownValue::fields(vec![
-                field("Language", &finding.provenance.language),
-                field("Source role", &finding.provenance.source_role),
-                field("Analysis method", &finding.provenance.analysis_method),
-                field("Extractor version", finding.provenance.extractor_version),
-                field("Origin", &finding.provenance.origin),
-                field("Span precision", &finding.provenance.span_precision),
-            ]),
-        ),
-    ])
+        field("Evidence", evidence),
+    ]);
+    MarkdownField::new(&finding.id, MarkdownValue::fields(fields))
 }
 
-fn evidence_value(value: &EvidenceValue) -> MarkdownValue {
+fn evidence_text(value: &EvidenceValue) -> String {
     match value {
-        EvidenceValue::String(value) => MarkdownValue::text(value),
-        EvidenceValue::Integer(value) => MarkdownValue::text(value.to_string()),
-        EvidenceValue::Float(value) => MarkdownValue::text(value.to_string()),
-        EvidenceValue::Bool(value) => MarkdownValue::text(value.to_string()),
-        EvidenceValue::StringList(values) => MarkdownValue::list(values.clone()),
-        EvidenceValue::IntegerList(values) => {
-            MarkdownValue::list(values.iter().map(ToString::to_string))
-        }
+        EvidenceValue::String(value) => value.clone(),
+        EvidenceValue::Integer(value) => value.to_string(),
+        EvidenceValue::Float(value) => value.to_string(),
+        EvidenceValue::Bool(value) => value.to_string(),
+        EvidenceValue::StringList(values) => format!("[{}]", values.join(", ")),
+        EvidenceValue::IntegerList(values) => format!(
+            "[{}]",
+            values
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 
@@ -505,7 +564,8 @@ mod tests {
         assert!(first.contains("## Severity Totals"));
         assert!(first.contains("## Per-Detector Breakdown"));
         assert!(first.contains("## Findings by Detector"));
-        assert!(first.contains("**Finding ID:**"));
+        assert!(first.contains("### detector (1)"));
+        assert!(first.contains(&format!("**{}:**", report.findings[0].id)));
         assert!(!first.contains('\x1b'));
         assert_eq!(
             first,
@@ -517,6 +577,31 @@ mod tests {
                 &NoReviewArtifactLoader,
             )
         );
+    }
+
+    #[test]
+    fn a_detector_states_shared_values_once_and_each_finding_its_own() {
+        let mut report = AuditReport::empty("full", "/repo");
+        add_finding(&mut report);
+        report.findings.push(auditor_core::finding!(
+            "detector",
+            "structural",
+            "Repeated work",
+            "Another message.",
+            Severity::Low,
+            Confidence::High,
+            "src/main.rs",
+            Some(9),
+        ));
+        report.finalize();
+        let markdown = report_to_human_plain(&report);
+        let findings = &markdown[markdown.find("### detector (2)").unwrap()..];
+        assert_eq!(findings.matches("**Title:** Repeated work").count(), 1);
+        assert_eq!(findings.matches("**Confidence:** high").count(), 1);
+        assert!(findings.contains("    - **Severity:** high"));
+        assert!(findings.contains("    - **Severity:** low"));
+        assert!(findings.contains("**Location:** src/main.rs:9"));
+        assert!(!findings.contains("**Identity:**"));
     }
 
     #[test]

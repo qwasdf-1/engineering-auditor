@@ -84,3 +84,19 @@ pub(super) fn spawn_logged(
         .spawn()
         .map_err(|error| format!("{runtime} did not start: {error}"))
 }
+
+/// Writes a test's fake runtime as an executable. Another process makes it,
+/// so this one never holds it open for writing: a test thread forking at that
+/// moment would keep that open, and running the fake would fail as busy.
+#[cfg(test)]
+pub(super) fn fake_executable(path: &Path, script: &str) {
+    let source = path.with_extension("script");
+    fs::write(&source, script).unwrap();
+    let installed = Command::new("install")
+        .args(["-m", "755"])
+        .arg(&source)
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(installed.success(), "install {}", path.display());
+}

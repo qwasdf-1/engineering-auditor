@@ -71,6 +71,11 @@ Other useful options:
 - `--summary-only` prints only the summary of the human report.
 - `auditor digest --report report.json` renders a saved JSON report as the
   human report.
+
+The human report lists each detector's findings under it: what all of them
+share (title, recommendation, severity, provenance) is stated once for the
+detector, and each finding keeps its ID, location, message, evidence, and
+whatever differs. The JSON report keeps every field of every finding.
 - `auditor catalog --profile full --format json` lists every detector, its
   layer, and its language support.
 

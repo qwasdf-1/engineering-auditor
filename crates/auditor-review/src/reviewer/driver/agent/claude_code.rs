@@ -348,11 +348,10 @@ mod tests {
 
     #[test]
     fn a_session_runs_restricted_on_ea_s_server_with_the_login_environment_only() {
-        use std::os::unix::fs::PermissionsExt;
         let work_dir = std::env::temp_dir().join(format!("ea-claude-code-{}", std::process::id()));
         fs::create_dir_all(&work_dir).unwrap();
         let executable = work_dir.join("claude");
-        fs::write(
+        crate::reviewer::driver::agent::process::fake_executable(
             &executable,
             r#"#!/bin/sh
 printf '%s\n' "$@" > ../args
@@ -363,9 +362,7 @@ echo '{"type":"system","subtype":"init","mcp_servers":[{"name":"ea","status":"co
 echo 'not json'
 echo '{"type":"result","subtype":"success","is_error":false,"usage":{"input_tokens":5,"cache_read_input_tokens":3,"cache_creation_input_tokens":2,"output_tokens":7}}'
 "#,
-        )
-        .unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let runtime = ClaudeCodeRuntime {
             executable,
             work_dir: work_dir.clone(),

@@ -72,8 +72,9 @@ PREAMBLE = (
 )
 REPORT_NOTE = (
     "An engineering scan of this repository by Engineering Auditor, a static "
-    "analysis tool, is in {ea}: report.md (a readable summary), audit.json (every "
-    "finding with its location and measured values), the repository map "
+    "analysis tool, is in {ea}: report.md (the readable report: totals, "
+    "then every finding under its detector), audit.json (every finding with its "
+    "location and measured values), the repository map "
     "audit.repository-map.*.json (files, symbols, metrics, imports, and calls), "
     "and history.json (a digest of the last {days} days of git history: churn and "
     "co-change). Use it as you see fit."

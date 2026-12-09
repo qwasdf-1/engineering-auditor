@@ -48,8 +48,9 @@ TITLES = {"hotspot_assessment": "Hotspot assessment", "shared_root_cause": "Shar
 
 JUDGE = """You are scoring one engineering review of the repository in the current
 directory, blind: you are not told who or what wrote it. An engineering scan of the
-repository by Engineering Auditor, a static analysis tool, is in {ea} (report.md is a
-readable summary; audit.json has every finding).
+repository by Engineering Auditor, a static analysis tool, is in {ea} (report.md is the
+readable report, every finding under its detector; audit.json has every finding with
+its measured values).
 
 Split the review's answers into items: each distinct claim (a verdict and its reasons,
 a cause, a defect, a structural problem) and each recommendation or plan step. Count an

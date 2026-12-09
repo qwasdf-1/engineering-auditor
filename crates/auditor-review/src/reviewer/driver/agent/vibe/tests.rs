@@ -52,11 +52,9 @@ fn a_built_in_tool_that_runs_is_foreign_and_a_refused_one_is_not() {
 }
 
 fn runtime(work_dir: &Path, script: &str, login: Option<&str>) -> VibeRuntime {
-    use std::os::unix::fs::PermissionsExt;
     fs::create_dir_all(work_dir).unwrap();
     let executable = work_dir.join("vibe");
-    fs::write(&executable, script).unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    crate::reviewer::driver::agent::process::fake_executable(&executable, script);
     VibeRuntime {
         executable,
         work_dir: work_dir.to_path_buf(),

@@ -21,6 +21,8 @@ from pathlib import Path
 
 READ_LINES = 2000
 LINE_CHARACTERS = 2000
+# About Claude Code's 25,000-token cap on one read.
+READ_CHARACTERS = 100_000
 GREP_MATCHES = 200
 GREP_CHARACTERS = 300
 GREP_FILE_BYTES = 2_000_000
@@ -32,8 +34,8 @@ PATH = {"type": "string", "description": "A path in the repository, relative to 
         "or absolute inside an allowed directory."}
 TOOLS = [
     {"name": "read", "description": "Read a text file, with line numbers. Reads up to "
-     f"{READ_LINES} lines from `offset` (1-based); lines over {LINE_CHARACTERS} characters "
-     "are cut.",
+     f"{READ_LINES} lines and {READ_CHARACTERS} characters from `offset` (1-based); lines "
+     f"over {LINE_CHARACTERS} characters are cut.",
      "inputSchema": {"type": "object", "required": ["path"], "properties": {
          "path": PATH, "offset": {"type": "integer", "minimum": 1},
          "limit": {"type": "integer", "minimum": 1}}}},
@@ -100,9 +102,16 @@ class Repository:
         if not file.is_file():
             raise Refused(f"{path} is not a file")
         lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
-        start, end = max(offset, 1) - 1, max(offset, 1) - 1 + min(max(limit, 1), READ_LINES)
-        shown = [f"{number}\t{line[:LINE_CHARACTERS]}"
-                 for number, line in enumerate(lines[start:end], start + 1)]
+        start = max(offset, 1) - 1
+        end, size, shown = start, 0, []
+        for number, line in enumerate(lines[start:start + min(max(limit, 1), READ_LINES)],
+                                      start + 1):
+            numbered = f"{number}\t{line[:LINE_CHARACTERS]}"
+            size += len(numbered) + 1
+            if shown and size > READ_CHARACTERS:
+                break
+            shown.append(numbered)
+            end = number
         more = f"\n({len(lines) - end} more lines; read from offset {end + 1})" \
             if end < len(lines) else ""
         return ("\n".join(shown) if shown else f"(the file has {len(lines)} lines)") + more

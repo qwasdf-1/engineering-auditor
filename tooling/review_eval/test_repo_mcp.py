@@ -35,6 +35,15 @@ class RepoMcpTest(unittest.TestCase):
                       self.repository.read("src/lib.rs", limit=1))
         self.assertEqual(self.repository.read(str(self.ea / "report.md")), "1\tEA's digest")
 
+    def test_a_read_stops_at_its_character_cap_on_a_line_boundary(self):
+        line = "x" * (repo_mcp.LINE_CHARACTERS + 50)
+        (self.checkout / "wide.txt").write_text((line + "\n") * 100)
+        read = self.repository.read("wide.txt")
+        shown = read.splitlines()[:-1]
+        self.assertLessEqual(len(read), repo_mcp.READ_CHARACTERS + 100)
+        self.assertTrue(all(len(row.split("\t")[1]) == repo_mcp.LINE_CHARACTERS for row in shown))
+        self.assertIn(f"read from offset {len(shown) + 1})", read)
+
     def test_nothing_outside_the_roots_is_read(self):
         for path in ("../secret.txt", str(self.secret), "leak.txt", "/etc/passwd"):
             with self.assertRaises(Refused, msg=path):

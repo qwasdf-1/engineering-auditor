@@ -81,6 +81,18 @@ only the session's MCP tools work, and the built-in tools are refused.
 Without that note the model took the refused built-ins for the MCP tools
 (2026-12-08).
 
+`repo_mcp.py` bounds each answer as Claude Code's own tools do: a read
+returns at most 2,000 lines and 100,000 characters (about Claude Code's
+25,000-token cap), lines over 2,000 characters are cut, and a search returns
+at most 200 matches. Without the character cap, a DeepSeek report-arm run
+on ranger paged through the whole 5.1 MB rendered report, 2,000 lines at a
+time, until its Vibe session was too large to load (2026-12-08). The
+rendered report now states what a detector's findings share once, under
+the detector, and drops each finding's identity map (its ID is that map's
+digest), so ranger's report fell from 131,429 lines to 29,939. All six of
+that label's report-arm runs were rerun on both changes; the earlier runs
+are kept beside them in `report.before-2026-12-08/`.
+
 Every arm survives a refused turn (a usage limit, an API error) without
 losing answers. Arm 1 resumes from its checkpoint. A baseline run keeps its
 answers, forks its session at the last answer

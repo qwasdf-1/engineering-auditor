@@ -197,6 +197,15 @@
 
 ### Changed
 
+- The human report groups findings under their detector and states once
+  what a detector's findings share (title, category, severity, confidence,
+  recommendation, provenance); each finding keeps its ID, location,
+  message, evidence, and what differs. The identity map, whose digest is
+  the finding ID, is left to the JSON report. Ranger's report fell from
+  131,429 lines to 29,939.
+- `repo_mcp.py` caps a read at 100,000 characters, about Claude Code's
+  25,000-token cap; a bigger answer stops at a line and names the offset to
+  read from.
 - The defect search and the plan (question templates bundle 4: defect
   search v2, plan v4) now re-read the code behind an earlier claim or
   recommendation before building on it, and the plan drops one the code
