@@ -4,6 +4,14 @@
 
 ### Added
 
+- An OpenCode agent route may name its own OpenAI-compatible provider
+  (`provider`: ID, HTTPS base URL, key variable, token limits), its key
+  passed from EA's environment to the server's alone.
+  `opencode_meta_ember_agent_route_v1.json` runs Meta's Muse Ember 1.1 on
+  `META_MODEL_API_KEY`. A route's `free_until` stops any question from
+  starting once its model is no longer free, and a model ID ending
+  `-contributor` (Meta's train-on-your-content variants) is refused on any
+  route.
 - Mistral Vibe as an agent-route runtime (`"runtime": "vibe"`), on the
   operator's Mistral key in `MISTRAL_API_KEY`: each question runs
   `vibe --prompt-file` headless with a Vibe home whose whole config EA

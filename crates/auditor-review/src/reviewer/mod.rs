@@ -20,8 +20,8 @@ mod view;
 
 pub(crate) use driver::REVIEWER_TURN;
 pub use driver::{
-    canonical_digest, run_engineering_review, AgentBudget, AgentEvents, AgentLaunch, AgentRoute,
-    AgentRuntime, AgentRuntimeKind, AgentSession, CheckRequester, ClaudeCodeRuntime,
+    canonical_digest, run_engineering_review, AgentBudget, AgentEvents, AgentLaunch, AgentProvider,
+    AgentRoute, AgentRuntime, AgentRuntimeKind, AgentSession, CheckRequester, ClaudeCodeRuntime,
     EngineeringReview, OpencodeRuntime, PatchCheckRecord, ProjectionSummary, QuestionRecord,
     QuestionStatus, RecommendationChecker, ReviewCall, ReviewRoute, ReviewSetup, Spend,
     VibeRuntime, AGENT_ROUTE_SCHEMA_VERSION, DEFAULT_PATCH_CHECKS,

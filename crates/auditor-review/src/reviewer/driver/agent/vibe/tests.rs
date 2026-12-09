@@ -73,6 +73,7 @@ fn launch() -> AgentLaunch<'static> {
         server: "ea",
         tools: &["read_source", "answer_question"],
         read_source: None,
+        provider: None,
     }
 }
 

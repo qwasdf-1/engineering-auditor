@@ -174,6 +174,8 @@ fn agent_route(max_tool_calls: usize, max_silence_seconds: u64) -> AgentRoute {
             max_seconds: 60,
         },
         max_silence_seconds,
+        provider: None,
+        free_until: None,
     }
 }
 
@@ -470,4 +472,52 @@ fn no_session_starts_without_hosted_consent_or_with_an_invalid_route() {
             .unwrap_err()
             .contains("invalid agent route")
     );
+}
+
+#[test]
+fn a_route_refuses_a_training_variant_a_stray_provider_and_a_bad_free_window() {
+    let shipped = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tooling/live_provider/opencode_meta_ember_agent_route_v1.json"
+    ))
+    .unwrap();
+    let route = AgentRoute::parse(&shipped).unwrap();
+    assert_eq!(
+        route.provider.as_ref().unwrap().api_key_env,
+        "META_MODEL_API_KEY"
+    );
+    let refused = |edit: &dyn Fn(&mut Value)| {
+        let mut value: Value = serde_json::from_str(&shipped).unwrap();
+        edit(&mut value);
+        AgentRoute::parse(&value.to_string()).unwrap_err()
+    };
+    let error = refused(&|route| route["model"] = json!("meta/muse-spark-1.3-contributor"));
+    assert!(
+        error.contains("may train on the review's content"),
+        "{error}"
+    );
+    let error = refused(&|route| route["runtime"] = json!("vibe"));
+    assert!(error.contains("only an OpenCode route"), "{error}");
+    let error = refused(&|route| route["model"] = json!("opencode/muse-ember-1.1"));
+    assert!(error.contains("`meta/model`"), "{error}");
+    let error = refused(&|route| route["provider"]["base_url"] = json!("http://api.meta.ai/v1"));
+    assert!(error.contains("HTTPS"), "{error}");
+    let error = refused(&|route| route["free_until"] = json!("2026-12-15 23:59"));
+    assert!(error.contains("YYYY-MM-DDTHH:MM:SSZ"), "{error}");
+}
+
+#[test]
+fn no_session_starts_once_the_route_s_model_is_no_longer_free() {
+    let fixture = Fixture::scan(PYTHON_APP);
+    let mut route = agent_route(16, 30);
+    route.free_until = Some("2026-01-01T00:00:00Z".to_string());
+    assert!(route
+        .closed()
+        .unwrap()
+        .contains("was free until 2026-01-01T00:00:00Z"));
+    let (error, sessions) = agent_review(&fixture, &route, Arc::new(reviewer), true);
+    assert!(error.unwrap_err().contains("was free until"));
+    assert!(sessions.is_empty());
+    route.free_until = Some("2999-12-31T23:59:59Z".to_string());
+    assert_eq!(route.closed(), None);
 }

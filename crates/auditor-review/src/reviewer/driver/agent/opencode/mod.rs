@@ -73,14 +73,25 @@ impl AgentRuntime for OpencodeRuntime {
                     launch.model
                 )
             })?;
+        let key = launch
+            .provider
+            .map(|provider| {
+                std::env::var(&provider.api_key_env)
+                    .ok()
+                    .filter(|key| !key.trim().is_empty())
+                    .map(|key| (provider.api_key_env.as_str(), key))
+                    .ok_or_else(|| format!("`{}` is not set", provider.api_key_env))
+            })
+            .transpose()?;
         let files = SessionFiles::make(&self.work_dir, launch.question_id)?;
         let fake = preflight::Provider::start()?;
         let config = config(launch, &fake.url(), model, &files.plugin);
-        let endpoint = [
+        let mut environment = vec![
             ("EA_MCP_ENDPOINT", launch.endpoint),
             ("EA_MCP_TOKEN", launch.token),
         ];
-        let mut server = Server::start(&self.executable, &files, &config, &endpoint, fake)?;
+        environment.extend(key.as_ref().map(|(name, key)| (*name, key.as_str())));
+        let mut server = Server::start(&self.executable, &files, &config, &environment, fake)?;
         let mut ours = launch
             .tools
             .iter()
@@ -118,11 +129,13 @@ impl AgentRuntime for OpencodeRuntime {
     }
 }
 
-/// The server's whole configuration: the preflight's model, EA's MCP
-/// server and plugin, and the reviewer agent on EA's tools only.
+/// The server's whole configuration: the preflight's model, the route's
+/// own provider if it names one (its key read from the server's
+/// environment, never written into the config), EA's MCP server and plugin,
+/// and the reviewer agent on EA's tools only.
 fn config(launch: &AgentLaunch<'_>, preflight_url: &str, model: &str, plugin: &Path) -> Value {
     let ours = format!("{}_*", launch.server);
-    json!({
+    let mut config = json!({
         "$schema": "https://opencode.ai/config.json",
         "autoupdate": false,
         "share": "disabled",
@@ -148,7 +161,24 @@ fn config(launch: &AgentLaunch<'_>, preflight_url: &str, model: &str, plugin: &P
             "tools": {"*": false, &ours: true, BOUND: true},
             "permission": {"*": "deny", &ours: "allow", BOUND: "allow"},
         }},
-    })
+    });
+    if let Some(provider) = launch.provider {
+        config["provider"][&provider.id] = json!({
+            "npm": "@ai-sdk/openai-compatible",
+            "name": provider.id,
+            "options": {
+                "baseURL": provider.base_url,
+                "apiKey": format!("{{env:{}}}", provider.api_key_env),
+            },
+            "models": {model: {
+                "name": model,
+                "tool_call": true,
+                "reasoning": true,
+                "limit": {"context": provider.context_tokens, "output": provider.max_output_tokens},
+            }},
+        });
+    }
+    config
 }
 
 /// The session's rule: every action denied but EA's tools.

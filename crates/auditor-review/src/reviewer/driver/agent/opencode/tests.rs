@@ -2,7 +2,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
 use super::*;
-use crate::reviewer::driver::agent::{Event, RuntimeEvent};
+use crate::reviewer::driver::agent::{AgentProvider, Event, RuntimeEvent};
 
 fn next(receiver: &Receiver<Event>) -> RuntimeEvent {
     match receiver.recv_timeout(Duration::from_secs(20)) {
@@ -101,6 +101,7 @@ fn the_server_s_config_gives_the_reviewer_ea_s_tools_and_nothing_else() {
         server: "ea",
         tools: &["read_source"],
         read_source: None,
+        provider: None,
     };
     let config = config(
         &launch,
@@ -133,6 +134,34 @@ fn the_server_s_config_gives_the_reviewer_ea_s_tools_and_nothing_else() {
         config["provider"].as_object().unwrap().len(),
         1,
         "the route's own provider comes from the operator's login"
+    );
+    let provider = AgentProvider {
+        id: "meta".to_string(),
+        base_url: "https://api.meta.ai/v1".to_string(),
+        api_key_env: "META_MODEL_API_KEY".to_string(),
+        context_tokens: 1_048_576,
+        max_output_tokens: 65_536,
+    };
+    let named = AgentLaunch {
+        model: "meta/muse-ember-1.1",
+        provider: Some(&provider),
+        ..launch
+    };
+    let given = super::config(
+        &named,
+        "http://127.0.0.1:2/v1",
+        "muse-ember-1.1",
+        Path::new("/p"),
+    );
+    let meta = &given["provider"]["meta"];
+    assert_eq!(meta["options"]["baseURL"], "https://api.meta.ai/v1");
+    assert_eq!(
+        meta["options"]["apiKey"], "{env:META_MODEL_API_KEY}",
+        "the key stays in the server's environment, out of its config"
+    );
+    assert_eq!(
+        meta["models"]["muse-ember-1.1"]["limit"]["context"],
+        1_048_576
     );
     assert_eq!(rules("ea")[1]["action"], "ea_*");
     assert_eq!(rules("ea")[2]["action"], "read");

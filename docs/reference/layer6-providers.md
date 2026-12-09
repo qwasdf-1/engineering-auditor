@@ -150,7 +150,8 @@ EA serves the question's tools on a loopback MCP endpoint over HTTP, and
 each session's calls must carry its own random bearer token. Each call is
 validated and answered as on the direct route. Each runtime starts in an
 empty directory, with an environment that holds only `HOME`, `PATH`,
-`USER`, and `LANG` (and, for Vibe, its key and EA's token), and with EA's
+`USER`, and `LANG` (and, for Vibe, its key and EA's token; for an OpenCode
+route that names its provider, that provider's key), and with EA's
 instructions as its system prompt. Claude Code and OpenCode still add their
 own short preamble and an environment note to that prompt.
 
@@ -184,6 +185,15 @@ own short preamble and an environment note to that prompt.
     EA's tools and `read` with `read_source`'s description and parameters,
     and every other call was refused. A route whose model is
     `ea-preflight/<model>` runs the whole route on that fake, at no cost.
+  - **The route's own provider.** A route may name an OpenAI-compatible
+    provider the operator's OpenCode login does not hold: its ID (the
+    `provider/` in the route's model), HTTPS base URL, the environment
+    variable with its key, and the model's context and output limits.
+    `opencode_meta_ember_agent_route_v1.json` runs Meta's Muse Ember 1.1
+    this way, on `META_MODEL_API_KEY`. EA reads the key from its own
+    environment and passes it to the server's environment alone; the
+    config names the variable (`{env:...}`), not the key. Only an OpenCode
+    route may name one.
   - **Watching and cleanup.** The question's session is watched on the
     server's event stream. Both sessions are deleted from the operator's
     OpenCode database when the question ends.
@@ -209,6 +219,19 @@ stream-json log. For OpenCode they are the server's log and the event log.
 For Vibe they are the Vibe home, the prompts, the streaming log, Vibe's
 stderr, and its export.
 Patch checks leave this directory out.
+
+Two route fields guard what a route may cost or give away:
+
+- **`free_until`** (UTC, `YYYY-MM-DDTHH:MM:SSZ`): when the model stops
+  being free. No review starts after it, and a review under way asks no
+  further question; the questions left are unanswered with that reason.
+  The Muse Ember route ends at 2026-12-16T07:59:00Z, the end of Meta's free
+  week (11:59pm Pacific, December 15); after that the model is billed.
+- **Training variants.** A model ID ending `-contributor` is refused on any
+  route. Meta names its Contributor-mode models so: they are cheaper
+  because Meta may train on the requests' content (prompts, code, files,
+  and responses). Standard mode, which every model has, is not trained on;
+  Muse Ember has only Standard mode.
 
 EA cannot see the runtime's model requests, so a question is bounded by
 `question_budget.max_tool_calls` and `max_seconds`. The last two calls take
