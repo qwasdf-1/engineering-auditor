@@ -11,11 +11,11 @@ absolute one must be in a root (the report arm also gives EA's staged
 scan). A path that leaves the roots, through `..` or a link, is refused,
 and a search skips whatever is outside them and `.git`.
 
-With --once, a read of a file under DIR whose lines were all returned
-before gets a short note instead: a floor model re-paged EA's 2.1 MB
-report four times in one answer, and Vibe cannot load a session that
-large to resume it. FILE keeps the returned lines across the run's
-questions, each its own Vibe process.
+With --once, grep searches the files under DIR (EA's staged scan) at any
+size, and a read of one whose lines were all returned before gets a short
+note instead: a floor model re-paged EA's 2.1 MB report four times in one
+answer, and Vibe cannot load a session that large to resume it. FILE keeps
+the returned lines across the run's questions, each its own Vibe process.
 """
 
 import fnmatch
@@ -130,10 +130,15 @@ class Repository:
                     "need." + more)
         return ("\n".join(shown) if shown else f"(the file has {len(lines)} lines)") + more
 
+    def scanned(self, file: Path) -> bool:
+        """Whether a file is in EA's staged scan (--once), which grep searches
+        whatever its size."""
+        return self.once is not None and file.resolve().is_relative_to(self.once)
+
     def returned_before(self, file: Path, first: int, last: int) -> bool:
         """Whether lines first-last of a file under --once were all returned
         before; if not, records them as returned now."""
-        if self.once is None or not file.is_relative_to(self.once):
+        if not self.scanned(file):
             return False
         spans = self.pages.setdefault(str(file), [])
         covered = set()
@@ -152,12 +157,13 @@ class Repository:
             expression = re.compile(pattern, re.IGNORECASE if ignore_case else 0)
         except re.error as error:
             raise Refused(f"the pattern is not a valid regular expression: {error}") from None
-        found = []
+        found, skipped = [], []
         for file in self.files(self.resolve(path)):
             name = self.shown(file)
             if glob and not (fnmatch.fnmatch(file.name, glob) or fnmatch.fnmatch(name, glob)):
                 continue
-            if file.stat().st_size > GREP_FILE_BYTES:
+            if file.stat().st_size > GREP_FILE_BYTES and not self.scanned(file):
+                skipped.append(name)
                 continue
             data = file.read_bytes()
             if b"\0" in data[:8192]:
@@ -168,7 +174,9 @@ class Repository:
                     if len(found) > GREP_MATCHES:
                         return "\n".join(found[:GREP_MATCHES]) + \
                             f"\n(more than {GREP_MATCHES} matches; narrow the search)"
-        return "\n".join(found) or "no matches"
+        note = f"\n(skipped {len(skipped)} files over {GREP_FILE_BYTES:,} bytes: " \
+            f"{', '.join(skipped[:5])}{', ...' if len(skipped) > 5 else ''})" if skipped else ""
+        return ("\n".join(found) or "no matches") + note
 
     def glob(self, pattern: str, path: str | None = None) -> str:
         start = self.resolve(path)

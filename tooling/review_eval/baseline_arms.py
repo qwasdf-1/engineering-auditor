@@ -248,11 +248,15 @@ def totals(entries: list) -> dict:
 
 
 def stage_report(auditor: Path, source: Path, ea: Path) -> None:
-    """Copies EA's scan for the report arm and renders its readable digest."""
+    """Copies EA's scan for the report arm and renders its readable digest.
+    The repository map, written as one line, is staged one value per line so
+    that a read or a search can reach past its first 2,000 characters."""
     ea.mkdir(parents=True, exist_ok=True)
-    for path in [source / "audit.json", source / "history.json",
-                 *source.glob("audit.repository-map.*.json")]:
+    for path in [source / "audit.json", source / "history.json"]:
         shutil.copy2(path, ea / path.name)
+    for path in source.glob("audit.repository-map.*.json"):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        (ea / path.name).write_text(json.dumps(value, indent=1) + "\n", encoding="utf-8")
     digest = subprocess.run([str(auditor), "digest", "--report", str(source / "audit.json")],
                             capture_output=True, text=True, check=True).stdout
     (ea / "report.md").write_text(digest, encoding="utf-8")

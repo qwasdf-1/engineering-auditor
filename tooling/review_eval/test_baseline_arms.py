@@ -6,7 +6,8 @@ from unittest import mock
 
 from tooling.review_eval.baseline_arms import (
     DEFECTS, PLAN, SubjectNames, ask_run, change_ranking, finished, hotspot_subjects,
-    listed_files, opening, overlap, questions, resume_point, runtime, set_aside, totals)
+    listed_files, opening, overlap, questions, resume_point, runtime, set_aside, stage_report,
+    totals)
 from tooling.review_eval.claude_session import Turn, command, session_arguments
 
 MAP = {
@@ -52,6 +53,22 @@ class BaselineArmsTest(unittest.TestCase):
     def test_unknown_kind_stops(self):
         with self.assertRaises(SystemExit):
             questions({"questions": [question("mystery", [])]}, self.names)
+
+    def test_the_report_arm_s_scan_is_staged_with_the_map_one_value_per_line(self):
+        temp = Path(tempfile.mkdtemp())
+        source, ea, auditor = temp / "source", temp / "ea", temp / "auditor"
+        source.mkdir()
+        (source / "audit.json").write_text('{"findings": []}')
+        (source / "history.json").write_text('{"window_days": 365}')
+        (source / "audit.repository-map.abc.json").write_text(json.dumps(MAP))
+        auditor.write_text("#!/bin/sh\necho '# digest of' \"$3\"\n")
+        auditor.chmod(0o755)
+        stage_report(auditor, source, ea)
+        self.assertEqual((ea / "report.md").read_text(), f"# digest of {source / 'audit.json'}\n")
+        self.assertEqual((ea / "history.json").read_text(), '{"window_days": 365}')
+        staged = (ea / "audit.repository-map.abc.json").read_text()
+        self.assertEqual(json.loads(staged), MAP)
+        self.assertIn('\n   "path": "src/a.rs"', staged)
 
     def test_only_the_report_arm_is_told_of_the_scan(self):
         ea = Path("/scan")

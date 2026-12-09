@@ -38,8 +38,8 @@ const EXPORT_WAIT: Duration = Duration::from_secs(10);
 /// The same words open the baseline arms' Vibe sessions
 /// (tooling/review_eval/vibe_session.py).
 pub(crate) const TOOLS_NOTE: &str = "\n\nOnly the tools of this session's MCP server, named \
-`mcp_<server>.<tool>`, work. The runtime's built-in tools, such as `file_system.*` and \
-`process.*`, are disabled: every call to one is refused.";
+`mcp_<server>.<tool>`, work. The runtime's built-in `file_system.*` tools are disabled: \
+every call to one is refused.";
 
 pub struct VibeRuntime {
     /// The `vibe` executable.
@@ -151,6 +151,7 @@ fn config(launch: &AgentLaunch<'_>) -> String {
     let mut text = format!(
         "enable_update_checks = false\nenable_auto_update = false\nenable_telemetry = false\n\
          enable_connectors = false\ninclude_project_context = false\n\
+         enable_background_processes = false\nenable_subagents = false\n\
          default_approval_policy = \"ask\"\noutside_workdir = \"deny\"\n\
          enabled_tools = [{}]\n\n[session_logging]\ngenerate_titles = false\n",
         tools

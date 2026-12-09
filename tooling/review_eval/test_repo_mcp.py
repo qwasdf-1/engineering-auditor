@@ -58,6 +58,16 @@ class RepoMcpTest(unittest.TestCase):
         self.assertIn("1\tfn one() {}", again.read("src/lib.rs"))
         self.assertIn("1\tfn one() {}", again.read("src/lib.rs"))
 
+    def test_grep_names_a_file_too_big_to_search_unless_it_is_in_the_scan(self):
+        big = "fn big\n" * (repo_mcp.GREP_FILE_BYTES // 7 + 1)
+        (self.checkout / "big.txt").write_text(big)
+        (self.ea / "report.md").write_text(big)
+        self.assertEqual(self.repository.grep("fn big"),
+                         f"no matches\n(skipped 1 files over {repo_mcp.GREP_FILE_BYTES:,} "
+                         "bytes: big.txt)")
+        scan = Repository([self.checkout, self.ea], once=self.ea)
+        self.assertIn(f"{self.ea / 'report.md'}:1:fn big", scan.grep("fn big", path=str(self.ea)))
+
     def test_nothing_outside_the_roots_is_read(self):
         for path in ("../secret.txt", str(self.secret), "leak.txt", "/etc/passwd"):
             with self.assertRaises(Refused, msg=path):

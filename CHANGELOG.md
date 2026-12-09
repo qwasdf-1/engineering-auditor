@@ -210,6 +210,11 @@
   DIR once per run and answers a repeat read with a note; the Vibe report
   arm uses it for EA's staged scan, whose 2.1 MB report a floor model
   re-paged until its session was too large to resume.
+- Vibe sessions (arm 1 and the baselines) switch subagents and background
+  processes off, and the tools note names only `file_system.*` as refused.
+- `repo_mcp.py`'s grep searches the `--once` files at any size and names any
+  other file it skips as over 2 MB instead of answering "no matches"; the
+  report arm stages the repository map one value per line.
 - The defect search and the plan (question templates bundle 4: defect
   search v2, plan v4) now re-read the code behind an earlier claim or
   recommendation before building on it, and the plan drops one the code

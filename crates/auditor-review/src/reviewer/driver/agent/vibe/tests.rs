@@ -141,6 +141,8 @@ echo '{"outcome":"finished","usage":{"input_tokens":10,"cached_input_tokens":3,"
         "api_key_env = \"EA_MCP_TOKEN\"",
         "include_project_context = false",
         "enable_telemetry = false",
+        "enable_background_processes = false",
+        "enable_subagents = false",
     ] {
         assert!(config.contains(line), "{line} not in {config}");
     }

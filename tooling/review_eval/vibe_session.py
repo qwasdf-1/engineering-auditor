@@ -40,8 +40,8 @@ KEPT_ENVIRONMENT = ("HOME", "PATH", "USER", "LANG")
 TOOL_SEARCH = "search_tool_functions"
 # The words arm 1's Vibe sessions are told too (agent/vibe.rs).
 TOOLS_NOTE = ("Only the tools of this session's MCP server, named `mcp_<server>.<tool>`, "
-              "work. The runtime's built-in tools, such as `file_system.*` and `process.*`, "
-              "are disabled: every call to one is refused.\n\n")
+              "work. The runtime's built-in `file_system.*` tools are disabled: every call to "
+              "one is refused.\n\n")
 SERVER_SCRIPT = Path(__file__).resolve().with_name("repo_mcp.py")
 
 
@@ -59,7 +59,8 @@ def config(roots: list, ea: Path | None = None, ledger: Path | None = None) -> s
     quote = json.dumps
     text = ("enable_update_checks = false\nenable_auto_update = false\n"
             "enable_telemetry = false\nenable_connectors = false\n"
-            "include_project_context = false\ndefault_approval_policy = \"ask\"\n"
+            "include_project_context = false\nenable_background_processes = false\n"
+            "enable_subagents = false\ndefault_approval_policy = \"ask\"\n"
             "outside_workdir = \"deny\"\n"
             f"enabled_tools = [{', '.join(quote(name) for name in tool_names())}]\n\n"
             "[session_logging]\ngenerate_titles = false\n")

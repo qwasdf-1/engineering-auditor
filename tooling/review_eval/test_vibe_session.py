@@ -106,6 +106,8 @@ class VibeSessionTest(unittest.TestCase):
         config = tomllib.loads(first["config"])
         self.assertEqual(config["default_approval_policy"], "ask")
         self.assertFalse(config["include_project_context"])
+        self.assertFalse(config["enable_background_processes"])
+        self.assertFalse(config["enable_subagents"])
         self.assertEqual(config["enabled_tools"],
                          ["repo_read", "repo_grep", "repo_glob", "repo_list"])
         self.assertEqual(config["tools"]["repo_grep"], {"permission": "always"})

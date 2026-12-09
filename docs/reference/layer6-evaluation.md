@@ -105,6 +105,17 @@ asked, so the bare arm, which has no scan files, is unchanged. The six
 report-arm runs were rerun again; the second pass is kept in
 `report.second-2026-12-08/`.
 
+The third pass failed differently: two runs started a Vibe subagent, a
+built-in tool, one after grep skipped the 2.1 MB report as over 2 MB with a
+silent "no matches", the other to read `history.json` past the repeat-read
+note. Every Vibe session, arm 1's included, now switches subagents and
+background processes off, so the tools note names only `file_system.*` as
+refused. In `repo_mcp.py`, grep searches the scan files at any size and
+names any other file it skips, and the report arm's repository map, one
+line of up to 76 MB, is staged one value per line so that a read or a
+search can reach past its first 2,000 characters. The six runs were rerun
+a fourth time; the third pass is kept in `report.third-2026-12-08/`.
+
 Every arm survives a refused turn (a usage limit, an API error) without
 losing answers. Arm 1 resumes from its checkpoint. A baseline run keeps its
 answers, forks its session at the last answer
