@@ -93,6 +93,18 @@ digest), so ranger's report fell from 131,429 lines to 29,939. All six of
 that label's report-arm runs were rerun on both changes; the earlier runs
 are kept beside them in `report.before-2026-12-08/`.
 
+That was not enough. On the rerun the same run read ranger's 2.1 MB report
+from start to end four times in its first answer (95 reads), and its
+session again grew too large to resume (22.8 MB); a zaproxy run re-read one
+page 12 times and only just fit. In the report arm, `repo_mcp.py --once`
+therefore returns each line of EA's staged scan files once per run: a read
+whose lines were all returned before gets a short note to use the earlier
+result or grep the file, and a ledger in the run's Vibe home keeps the
+returned lines across its questions. Source files are read as often as
+asked, so the bare arm, which has no scan files, is unchanged. The six
+report-arm runs were rerun again; the second pass is kept in
+`report.second-2026-12-08/`.
+
 Every arm survives a refused turn (a usage limit, an API error) without
 losing answers. Arm 1 resumes from its checkpoint. A baseline run keeps its
 answers, forks its session at the last answer

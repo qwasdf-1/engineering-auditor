@@ -53,8 +53,9 @@ def tool_names() -> list:
     return [f"{SERVER}_{tool}" for tool in TOOLS]
 
 
-def config(roots: list) -> str:
-    """The session's whole Vibe config."""
+def config(roots: list, ea: Path | None = None, ledger: Path | None = None) -> str:
+    """The session's whole Vibe config; with EA's staged scan, its files are
+    returned once per run (repo_mcp.py --once)."""
     quote = json.dumps
     text = ("enable_update_checks = false\nenable_auto_update = false\n"
             "enable_telemetry = false\nenable_connectors = false\n"
@@ -64,7 +65,9 @@ def config(roots: list) -> str:
             "[session_logging]\ngenerate_titles = false\n")
     for name in tool_names():
         text += f"\n[tools.{name}]\npermission = \"always\"\n"
-    arguments = ["-I", str(SERVER_SCRIPT), *(str(root) for root in roots)]
+    once = ["--once", str(ea), "--ledger", str(ledger)] if ea else []
+    roots = [*roots, *([ea] if ea else [])]
+    arguments = ["-I", str(SERVER_SCRIPT), *once, *(str(root) for root in roots)]
     return text + (f"\n[[mcp_servers]]\nname = {quote(SERVER)}\ntransport = \"stdio\"\n"
                    f"command = {quote(sys.executable)}\n"
                    f"args = [{', '.join(quote(argument) for argument in arguments)}]\n"
@@ -179,8 +182,8 @@ def ask_session(spec: Session, asked: list, first: str, kept: list) -> list:
     home, turns = run_files(spec.stream)
     home.mkdir(parents=True, exist_ok=True)
     turns.mkdir(parents=True, exist_ok=True)
-    (home / "config.toml").write_text(config([spec.cwd, *([spec.ea] if spec.ea else [])]),
-                                      encoding="utf-8")
+    (home / "config.toml").write_text(
+        config([spec.cwd], spec.ea, home / "repo_mcp.returned.json"), encoding="utf-8")
     env = {name: os.environ[name] for name in KEPT_ENVIRONMENT if name in os.environ}
     env.update({"VIBE_HOME": str(home), LOGIN: login})
     session = kept[-1]["session_id"] if kept else None

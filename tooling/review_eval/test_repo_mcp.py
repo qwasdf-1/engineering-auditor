@@ -44,6 +44,20 @@ class RepoMcpTest(unittest.TestCase):
         self.assertTrue(all(len(row.split("\t")[1]) == repo_mcp.LINE_CHARACTERS for row in shown))
         self.assertIn(f"read from offset {len(shown) + 1})", read)
 
+    def test_a_scan_page_is_returned_once_across_the_run_s_processes(self):
+        (self.ea / "report.md").write_text("".join(f"row {n}\n" for n in range(1, 11)))
+        report, ledger = str(self.ea / "report.md"), self.temp / "returned.json"
+        first = Repository([self.checkout, self.ea], once=self.ea, ledger=ledger)
+        self.assertIn("1\trow 1", first.read(report, limit=4))
+        self.assertIn("5\trow 5", first.read(report, offset=5, limit=4))
+        again = Repository([self.checkout, self.ea], once=self.ea, ledger=ledger)
+        note = again.read(report, offset=2, limit=6)
+        self.assertTrue(note.startswith(f"Lines 2-7 of {report} were returned earlier"), note)
+        self.assertIn("read from offset 8", note)
+        self.assertIn("10\trow 10", again.read(report, offset=5, limit=6))
+        self.assertIn("1\tfn one() {}", again.read("src/lib.rs"))
+        self.assertIn("1\tfn one() {}", again.read("src/lib.rs"))
+
     def test_nothing_outside_the_roots_is_read(self):
         for path in ("../secret.txt", str(self.secret), "leak.txt", "/etc/passwd"):
             with self.assertRaises(Refused, msg=path):

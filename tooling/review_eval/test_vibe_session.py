@@ -117,6 +117,9 @@ class VibeSessionTest(unittest.TestCase):
         self.ask([("hotspot", "answer one")], ea=self.temp / "ea")
         server = tomllib.loads(self.calls()[0]["config"])["mcp_servers"][0]
         self.assertEqual(server["args"][-2:], [str(self.temp), str(self.temp / "ea")])
+        after = lambda flag: server["args"][server["args"].index(flag) + 1]
+        self.assertEqual(after("--once"), str(self.temp / "ea"))
+        self.assertTrue(after("--ledger").endswith(".vibe-home/repo_mcp.returned.json"))
 
     def test_a_built_in_tool_that_runs_fails_the_turn_and_stops_the_run(self):
         entries = self.ask([("hotspot", "builtin one"), ("plan", "answer two")])

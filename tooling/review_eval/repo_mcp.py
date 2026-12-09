@@ -3,13 +3,19 @@
 baseline arms on Mistral Vibe (vibe_session.py), whose built-in tools a
 headless session cannot be restricted to reading.
 
-  repo_mcp.py ROOT [ROOT ...]
+  repo_mcp.py [--once DIR --ledger FILE] ROOT [ROOT ...]
 
 Its tools are read, grep, glob, and list, like the Claude Code and OpenCode
 baselines' own. A relative path is in the first root (the checkout); an
 absolute one must be in a root (the report arm also gives EA's staged
 scan). A path that leaves the roots, through `..` or a link, is refused,
 and a search skips whatever is outside them and `.git`.
+
+With --once, a read of a file under DIR whose lines were all returned
+before gets a short note instead: a floor model re-paged EA's 2.1 MB
+report four times in one answer, and Vibe cannot load a session that
+large to resume it. FILE keeps the returned lines across the run's
+questions, each its own Vibe process.
 """
 
 import fnmatch
@@ -64,8 +70,12 @@ class Refused(Exception):
 
 
 class Repository:
-    def __init__(self, roots):
+    def __init__(self, roots, once=None, ledger=None):
         self.roots = [Path(root).resolve() for root in roots]
+        self.once = Path(once).resolve() if once else None
+        self.ledger = Path(ledger) if ledger else None
+        self.pages = json.loads(self.ledger.read_text()) \
+            if self.ledger and self.ledger.exists() else {}
 
     def inside(self, path: Path) -> bool:
         return any(path == root or path.is_relative_to(root) for root in self.roots)
@@ -114,7 +124,27 @@ class Repository:
             end = number
         more = f"\n({len(lines) - end} more lines; read from offset {end + 1})" \
             if end < len(lines) else ""
+        if shown and self.returned_before(file, start + 1, end):
+            return (f"Lines {start + 1}-{end} of {path} were returned earlier in this session "
+                    "and are unchanged; use that result, or grep the file for what you "
+                    "need." + more)
         return ("\n".join(shown) if shown else f"(the file has {len(lines)} lines)") + more
+
+    def returned_before(self, file: Path, first: int, last: int) -> bool:
+        """Whether lines first-last of a file under --once were all returned
+        before; if not, records them as returned now."""
+        if self.once is None or not file.is_relative_to(self.once):
+            return False
+        spans = self.pages.setdefault(str(file), [])
+        covered = set()
+        for low, high in spans:
+            covered.update(range(low, high + 1))
+        if covered.issuperset(range(first, last + 1)):
+            return True
+        spans.append([first, last])
+        if self.ledger:
+            self.ledger.write_text(json.dumps(self.pages))
+        return False
 
     def grep(self, pattern: str, path: str | None = None, glob: str | None = None,
              ignore_case: bool = False) -> str:
@@ -197,11 +227,15 @@ def respond(repository: Repository, message: dict) -> dict | None:
 
 
 def main(argv=None) -> int:
-    roots = (argv if argv is not None else sys.argv[1:])
-    if not roots:
-        print("usage: repo_mcp.py ROOT [ROOT ...]", file=sys.stderr)
+    roots = list(argv if argv is not None else sys.argv[1:])
+    options = {}
+    while roots[:1] and roots[0] in ("--once", "--ledger") and len(roots) > 1:
+        options[roots[0][2:]] = roots[1]
+        del roots[:2]
+    if not roots or ("once" in options) != ("ledger" in options):
+        print("usage: repo_mcp.py [--once DIR --ledger FILE] ROOT [ROOT ...]", file=sys.stderr)
         return 2
-    repository = Repository(roots)
+    repository = Repository(roots, **options)
     for line in sys.stdin:
         try:
             message = json.loads(line)

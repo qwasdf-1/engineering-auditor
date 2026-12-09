@@ -206,6 +206,10 @@
 - `repo_mcp.py` caps a read at 100,000 characters, about Claude Code's
   25,000-token cap; a bigger answer stops at a line and names the offset to
   read from.
+- `repo_mcp.py --once DIR --ledger FILE` returns each line of a file under
+  DIR once per run and answers a repeat read with a note; the Vibe report
+  arm uses it for EA's staged scan, whose 2.1 MB report a floor model
+  re-paged until its session was too large to resume.
 - The defect search and the plan (question templates bundle 4: defect
   search v2, plan v4) now re-read the code behind an earlier claim or
   recommendation before building on it, and the plan drops one the code
