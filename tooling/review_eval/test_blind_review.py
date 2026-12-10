@@ -7,7 +7,8 @@ from unittest import mock
 
 from tooling.review_eval.baseline_arms import SubjectNames
 from tooling.review_eval.blind_review import (
-    Citations, items_of, render_ea, reviews, sheet, summarize, use_baselines_from, useful)
+    items_of, reviews, summarize, use_baselines_from, useful)
+from tooling.review_eval.blind_render import Citations, render_ea, sheet
 
 MAP = {
     "files": [{"id": "file:a", "path": "src/a.rs"}],
