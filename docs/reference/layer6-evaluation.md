@@ -161,6 +161,38 @@ with the files EA's hotspot questions chose; each difference is classified
 as an EA detection gap, a model blind spot, or a model error. The metric
 answers are compared with EA's exact ranking, along with what they cost.
 
+### Results
+
+Useful items and wrong claims per arm, summed over two runs a repository,
+as Opus labelled them blind:
+
+| Run | Repository | EA useful / wrong | Report useful / wrong | Bare useful / wrong |
+|---|---|---|---|---|
+| `deepseek-floor-l6v8` | lychee | 109 / 4 | 118 / 8 | |
+| | ranger | 166 / 16 | 160 / 9 | |
+| | zaproxy | 157 / 16 | 131 / 19 | |
+| `ember-floor-l6v9` | lychee | 117 / 2 | 76 / 13 | 86 / 24 |
+| | ranger | 160 / 5 | 116 / 24 | 189 / 44 |
+| | zaproxy | 163 / 6 | 95 / 11 | 134 / 22 |
+| | all | 440 / 13 (2%) | 287 / 48 (14%) | 409 / 90 (17%) |
+
+- DeepSeek V4.1 Flash (2026-12-08): lychee's arm 1 ran on OpenCode and
+  the rest on Vibe ([above](#when-layer-6-is-done)). Arm 1 and arm 2 saw
+  the earlier tools note, which named `process.*`; the report arm's fourth
+  pass had the current note, with subagents off. EA had fewer useful items
+  than the report arm on lychee and more wrong claims on ranger, so the
+  wrong claims of both arms are being checked blind before criterion 2 is
+  decided for this model.
+- Muse Ember 1.1 (2026-12-09, free, Standard mode): every arm on OpenCode.
+  EA had more useful items and fewer wrong claims than the report arm on
+  every repository. All 60 arm 1 questions that were asked were
+  answered; arm 1's six reviews took 2 h 38 min, and the whole test cost
+  nothing.
+- In both runs, the remediation plan was never asked on ranger or zaproxy
+  (four reviews each): its message needed 25 to 33 KB at its smallest
+  against a 24 KiB budget. The plan is EA's eleventh question there, so
+  these reviews answered ten.
+
 ## Qualification Corpus
 
 `config/auditor/review-qualification-corpus-v1.json`
