@@ -208,6 +208,13 @@
 
 ### Changed
 
+- The value test's blind judge scores under rubric 2: two changes proposed
+  together are two items; a later drop, deferral, or set-aside is its own
+  item, scored on its reason, not charged to the recommendation it drops;
+  an item's stated consequence is part of what it says, so a real
+  mechanism with an unreachable harm is wrong; and a sound main point with
+  a wrong detail is `partly` correct, counted apart. Label files record
+  their rubric, and the summary refuses a mix.
 - The human report groups findings under their detector and states once
   what a detector's findings share (title, category, severity, confidence,
   recommendation, provenance); each finding keeps its ID, location,

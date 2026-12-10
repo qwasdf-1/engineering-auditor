@@ -145,6 +145,22 @@ arms ran on, splits each sheet into claims and recommendations and
 pre-labels them with the [rubric](#usefulness-rubric), checking against the
 code and the scan's report. The operator confirms disputed items and a
 sample of the rest before the arms are unblinded.
+Three rules, set by the operator on 2026-12-10 after a blind check of the
+DeepSeek labels, settle how the judge splits and marks items (rubric 2):
+
+- Two changes proposed together are two items. A later decision to drop,
+  defer, or set aside a recommendation is its own item, a disposition,
+  scored on its reason; the recommendation is scored on its own merits.
+- What an item says includes the consequence it states. A real mechanism
+  whose stated harm cannot happen (an unreachable path, a guard elsewhere)
+  is wrong; a change offered as cleanup, claiming no defect, can be correct.
+- An item whose main point holds but whose supporting detail is wrong or
+  overstated (a wrong line, "duplicate" for a subset, a wrong example) is
+  `partly` correct: counted apart, neither wrong nor useful.
+
+Each label file records its rubric, and the summary refuses sheets judged
+under different rubrics, as a rerun scored against an earlier run's
+baselines would otherwise mix them.
 A rerun of arm 1 alone (after a fix to the review, say) is scored against
 an earlier run's baselines with `sheets --baselines-from <label>`: only the
 rerun's reviews are sheeted and judged, the earlier run's bare and report
@@ -164,7 +180,12 @@ answers are compared with EA's exact ranking, along with what they cost.
 ### Results
 
 Useful items and wrong claims per arm, summed over two runs a repository,
-as Opus labelled them blind:
+as Opus labelled them blind under rubric 1. A blind second Opus re-scored
+every item marked wrong on the DeepSeek EA and report sheets, and 20 marked
+useful: it agreed on 81 of 92, and the 11 it did not were mostly the
+rubric's gaps (a drop's reason charged to the item dropped, a harmless
+change with an unreachable motive, a sound claim with a wrong detail), which
+rubric 2 closes. Both runs are being judged again under rubric 2:
 
 | Run | Repository | EA useful / wrong | Report useful / wrong | Bare useful / wrong |
 |---|---|---|---|---|

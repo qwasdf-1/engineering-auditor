@@ -46,6 +46,9 @@ TITLES = {"hotspot_assessment": "Hotspot assessment", "shared_root_cause": "Shar
           "architecture_review": "Architecture review", "unreported_defects": "Unreported defects",
           "remediation_plan": "Remediation plan"}
 
+# The judge's rules. Rubric 2 added dispositions, "partly", and stated consequences.
+RUBRIC = 2
+
 JUDGE = """You are scoring one engineering review of the repository in the current
 directory, blind: you are not told who or what wrote it. An engineering scan of the
 repository by Engineering Auditor, a static analysis tool, is in {ea} (report.md is the
@@ -53,14 +56,23 @@ readable report, every finding under its detector; audit.json has every finding 
 its measured values).
 
 Split the review's answers into items: each distinct claim (a verdict and its reasons,
-a cause, a defect, a structural problem) and each recommendation or plan step. Count an
-item once: where a later answer repeats an earlier item (a plan step or a set-aside
-restating an earlier recommendation), it is the same item, and a new reason given for
-it is part of that item. Then score every item, checking it against the code (read what you need; do not trust the
-review's citations without looking):
+a cause, a defect, a structural problem), each distinct recommendation or plan step
+(two changes proposed in one sentence are two items), and each disposition: a later
+decision to drop, defer, or set aside an earlier recommendation, with the reason given.
+Count a claim or recommendation once: where a later answer repeats it (a plan step
+restating an earlier recommendation), it is the same item. A disposition is its own
+item, scored on its reason; the recommendation it drops is scored on its own merits, not
+on the reason it was dropped. Then score every item, checking it against the code (read
+what you need; do not trust the review's citations without looking):
 
-- correct: what it says about the code is true; a recommendation is sound for the code
-  as it is. A claim citing lines that do not show what it says is not correct.
+- correct: true, "partly", or false. True: what it says about the code is true,
+  including the consequence it states (what goes wrong, what a change prevents); a
+  recommendation is sound for the code as it is. An item whose mechanism is real but
+  whose stated consequence cannot happen (the path is unreachable, a guard elsewhere
+  already prevents it) is false; a change offered as cleanup, claiming no defect, can be
+  true. "partly": the main point holds but a supporting detail is wrong or overstated (a
+  wrong line or column, "duplicate" for a subset, a wrong example). False: the main point
+  is wrong. A claim citing lines that do not show what it says is not correct.
 - specific: it names the files, symbols, or behaviour concerned, not a generality.
 - actionable: an engineer could act on it (fix, test, refactor, or decide to leave it).
 - novelty, against the scan's report: "restates" (a finding or its recommendation
@@ -71,9 +83,9 @@ review's citations without looking):
 
 End with a JSON code block, and nothing after it:
 ```json
-{{"items": [{{"question": 1, "item": "claim|recommendation", "text": "short paraphrase",
+{{"items": [{{"question": 1, "item": "claim|recommendation|disposition", "text": "short paraphrase",
   "correct": true, "specific": true, "actionable": true, "novelty": "beyond_report",
-  "note": "what you checked; why it is wrong if it is"}}]}}
+  "note": "what you checked; what is wrong if anything is"}}]}}
 ```
 
 The review:
@@ -316,7 +328,8 @@ def judge_repository(label: str, repository: str, model: str) -> int:
             items = items_of(entries[0]["answer"] if entries else None)
             failed += items is None
             write_json(out / f"{path.stem}.json", {"sheet": path.name, "model": model,
-                                                   "items": items, "totals": totals(entries)})
+                                                   "rubric": RUBRIC, "items": items,
+                                                   "totals": totals(entries)})
             print(f"judged {repository} {path.stem}: "
                   f"{'no items' if items is None else len(items)}", flush=True)
     finally:
@@ -325,7 +338,7 @@ def judge_repository(label: str, repository: str, model: str) -> int:
 
 
 def useful(item: dict) -> bool:
-    return bool(item.get("correct") and item.get("specific") and item.get("actionable")
+    return bool(item.get("correct") is True and item.get("specific") and item.get("actionable")
                 and item.get("novelty") != "restates")
 
 
@@ -344,7 +357,7 @@ def cost(arm: str, record: dict) -> dict:
 
 
 def summarize(label: str, repositories: list) -> dict:
-    arms = {}
+    arms, rubrics = {}, set()
     baselines = baselines_label(label)
     sources = [label] + ([baselines] if baselines != label else [])
     for repository, source in ((repository, source) for repository in repositories
@@ -354,10 +367,14 @@ def summarize(label: str, repositories: list) -> dict:
             if source != label and entry["arm"] == "ea":
                 continue
             labels = blind_root(source) / "labels" / repository / f"{letter}.json"
-            items = json.loads(labels.read_text())["items"] if labels.exists() else None
+            judgment = json.loads(labels.read_text()) if labels.exists() else {}
+            items = judgment.get("items")
+            if items is not None:
+                rubrics.add(judgment.get("rubric", 1))
             record = json.loads(Path(entry["record"]).read_text(encoding="utf-8"))
             arm = arms.setdefault(entry["arm"], {"reviews": 0, "unjudged": 0, "items": 0,
-                                                 "useful": 0, "incorrect": 0, "beyond_report": 0,
+                                                 "useful": 0, "incorrect": 0, "partly": 0,
+                                                 "beyond_report": 0,
                                                  "cost": []})
             arm["reviews"] += 1
             arm["cost"].append({"repository": repository, "run": entry["run"],
@@ -368,12 +385,17 @@ def summarize(label: str, repositories: list) -> dict:
             arm["items"] += len(items)
             arm["useful"] += sum(map(useful, items))
             arm["incorrect"] += sum(not item.get("correct") for item in items)
+            arm["partly"] += sum(item.get("correct") == "partly" for item in items)
             arm["beyond_report"] += sum(useful(item) and item.get("novelty") == "beyond_report"
                                         for item in items)
+    if len(rubrics) > 1:
+        raise SystemExit(f"{label}: sheets were judged under rubrics {sorted(rubrics)}; "
+                         "judge them again under one")
     for arm in arms.values():
         counted = arm["items"] or 1
         arm["useful_share"] = round(arm["useful"] / counted, 2)
         arm["incorrect_share"] = round(arm["incorrect"] / counted, 2)
+        arm["partly_share"] = round(arm["partly"] / counted, 2)
         arm["beyond_report_share"] = round(arm["beyond_report"] / counted, 2)
     return arms
 

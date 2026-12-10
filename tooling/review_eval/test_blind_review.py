@@ -92,6 +92,7 @@ class BlindReviewTest(unittest.TestCase):
         self.assertTrue(useful(item))
         self.assertFalse(useful({**item, "novelty": "restates"}))
         self.assertFalse(useful({**item, "correct": False}))
+        self.assertFalse(useful({**item, "correct": "partly"}))
 
     def test_a_rerun_of_arm_one_is_scored_against_the_earlier_baselines(self):
         item = {"correct": True, "specific": True, "actionable": True, "novelty": "adds_detail"}
@@ -124,6 +125,18 @@ class BlindReviewTest(unittest.TestCase):
                 arms = summarize("new", ["r"])
             self.assertEqual((arms["ea"]["reviews"], arms["ea"]["items"], arms["bare"]["items"]),
                              (1, 1, 2))
+            self.assertEqual((arms["bare"]["incorrect"], arms["bare"]["partly"]), (0, 0))
+            put("review-baselines/new/blind/labels/r/A.json",
+                {"rubric": 2, "items": [{**item, "correct": "partly"}]})
+            with self.assertRaises(SystemExit), mock.patch(
+                    "tooling.review_eval.blind_review.cost", return_value={}):
+                summarize("new", ["r"])
+            put("review-baselines/old/blind/labels/r/B.json",
+                {"rubric": 2, "items": [item, {**item, "correct": False}]})
+            with mock.patch("tooling.review_eval.blind_review.cost", return_value={}):
+                arms = summarize("new", ["r"])
+            self.assertEqual((arms["ea"]["useful"], arms["ea"]["partly"], arms["ea"]["incorrect"],
+                              arms["bare"]["incorrect"]), (0, 1, 0, 1))
             put("review-inputs/new/r/inputs.json", {"commit": "c2"})
             with self.assertRaises(SystemExit):
                 use_baselines_from("new", "old", ["r"])
