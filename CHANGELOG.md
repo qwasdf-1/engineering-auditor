@@ -208,6 +208,11 @@
 
 ### Changed
 
+- The remediation plan's earlier answers may cut their claims to none to
+  fit, where they kept one a question, and a list cut to none says so. On
+  ranger and zaproxy the plan was never asked: every recommendation plus a
+  claim a question came to 25 to 33 KB, over the 24 KiB budget. Every
+  recorded DeepSeek and Ember review's plan message now fits.
 - The value test's blind judge scores under rubric 2: two changes proposed
   together are two items; a later drop, deferral, or set-aside is its own
   item, scored on its reason, not charged to the recommendation it drops;

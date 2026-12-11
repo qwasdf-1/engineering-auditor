@@ -38,13 +38,14 @@ pub(super) enum Item {
     /// Notes that cite nothing and are never cut.
     Notes { label: String, values: Vec<String> },
     /// Rows ranked most relevant first; `total` counts the rows the builder
-    /// left out before rendering. `whole` rows are never cut to fit.
+    /// left out before rendering. The budget cuts them to no fewer than
+    /// `least`.
     Rows {
         label: String,
         rows: Vec<Row>,
         total: usize,
         shown: usize,
-        whole: bool,
+        least: usize,
     },
     /// Repository source, which is shown whole or not at all.
     Source {
@@ -90,7 +91,8 @@ impl Item {
         }
     }
 
-    /// The first `cap` of `rows`, recording how many there were.
+    /// The first `cap` of `rows`, recording how many there were; the
+    /// budget keeps at least one.
     pub(super) fn rows(
         label: impl Into<String>,
         rows: impl IntoIterator<Item = Row>,
@@ -105,7 +107,23 @@ impl Item {
             shown: rows.len(),
             rows,
             total,
-            whole: false,
+            least: 1,
+        }
+    }
+
+    /// Every one of `rows`, which the budget may cut to none: context the
+    /// reader can do without.
+    pub(super) fn optional_rows(
+        label: impl Into<String>,
+        rows: impl IntoIterator<Item = Row>,
+    ) -> Self {
+        let rows = rows.into_iter().collect::<Vec<_>>();
+        Self::Rows {
+            label: label.into(),
+            shown: rows.len(),
+            total: rows.len(),
+            rows,
+            least: 0,
         }
     }
 
@@ -120,19 +138,15 @@ impl Item {
             label: label.into(),
             shown: rows.len(),
             total: rows.len(),
+            least: rows.len(),
             rows,
-            whole: true,
         }
     }
 
     fn shrink(&mut self) -> bool {
         match self {
-            Self::Rows {
-                shown,
-                whole: false,
-                ..
-            } if *shown > 1 => {
-                *shown = (*shown * 3 / 4).max(1);
+            Self::Rows { shown, least, .. } if *shown > *least => {
+                *shown = (*shown * 3 / 4).max(*least);
                 true
             }
             _ => false,
@@ -176,8 +190,8 @@ impl BoundedDocument {
     }
 
     /// Renders within `max_bytes`, cutting every row list by a quarter at a
-    /// time; fails when the lists are down to one row and it still does not
-    /// fit.
+    /// time; fails when the lists are down to their least and it still does
+    /// not fit.
     pub(super) fn render(
         mut self,
         max_bytes: usize,
@@ -245,10 +259,13 @@ impl BoundedDocument {
                             } else {
                                 label.clone()
                             };
-                            ModelField::new(
-                                label,
-                                ModelValue::list(visible.iter().map(Row::render)),
-                            )
+                            // An empty list renders as nothing; say what was cut.
+                            let value = if visible.is_empty() && *total > 0 {
+                                ModelValue::text("none shown, to fit the message")
+                            } else {
+                                ModelValue::list(visible.iter().map(Row::render))
+                            };
+                            ModelField::new(label, value)
                         }
                         Item::Source {
                             label,
@@ -357,6 +374,43 @@ mod tests {
             .unwrap();
         assert!(small.truncated);
         assert!((0..6).all(|index| small.evidence_ids.contains(&format!("step:{index}"))));
+    }
+
+    #[test]
+    fn optional_rows_shrink_to_none_where_other_rows_keep_one() {
+        let rows = || {
+            (0..8).map(|index| {
+                Row::new(
+                    format!("claim {index:03} {}", "padded ".repeat(20)),
+                    [format!("c:{index}")],
+                )
+            })
+        };
+        let document = |make: &dyn Fn(&'static str) -> Item| {
+            BoundedDocument::new(
+                "Test",
+                vec![
+                    Section::new("A", vec![make("Claims")]),
+                    Section::new("B", vec![make("More")]),
+                ],
+            )
+        };
+        let one_row = document(&|label| Item::rows(label, rows(), 1))
+            .render(64 * 1024, "sha256:test")
+            .unwrap();
+        let budget = one_row.markdown.len() - 1;
+        assert!(document(&|label| Item::rows(label, rows(), 8))
+            .render(budget, "sha256:test")
+            .is_err());
+        let small = document(&|label| Item::optional_rows(label, rows()))
+            .render(budget, "sha256:test")
+            .unwrap();
+        assert!(small.evidence_ids.is_empty());
+        assert!(
+            small.markdown.contains("Claims (top 0 of 8)"),
+            "{}",
+            small.markdown
+        );
     }
 
     #[test]

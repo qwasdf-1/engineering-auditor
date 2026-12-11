@@ -179,40 +179,42 @@ answers are compared with EA's exact ranking, along with what they cost.
 
 ### Results
 
-Useful items and wrong claims per arm, summed over two runs a repository,
-as Opus labelled them blind under rubric 1. A blind second Opus re-scored
-every item marked wrong on the DeepSeek EA and report sheets, and 20 marked
-useful: it agreed on 81 of 92, and the 11 it did not were mostly the
-rubric's gaps (a drop's reason charged to the item dropped, a harmless
-change with an unreachable motive, a sound claim with a wrong detail), which
-rubric 2 closes. Both runs are being judged again under rubric 2:
+Useful items, wrong claims, and `partly` items per arm, summed over two
+runs a repository, as Opus labelled them blind under rubric 2:
 
-| Run | Repository | EA useful / wrong | Report useful / wrong | Bare useful / wrong |
+| Run | Repository | EA useful / wrong / partly | Report useful / wrong / partly | Bare useful / wrong / partly |
 |---|---|---|---|---|
-| `deepseek-floor-l6v8` | lychee | 109 / 4 | 118 / 8 | |
-| | ranger | 166 / 16 | 160 / 9 | |
-| | zaproxy | 157 / 16 | 131 / 19 | |
-| `ember-floor-l6v9` | lychee | 117 / 2 | 76 / 13 | 86 / 24 |
-| | ranger | 160 / 5 | 116 / 24 | 189 / 44 |
-| | zaproxy | 163 / 6 | 95 / 11 | 134 / 22 |
-| | all | 440 / 13 (2%) | 287 / 48 (14%) | 409 / 90 (17%) |
+| `deepseek-floor-l6v8` | lychee | 140 / 4 / 12 | 198 / 4 / 22 | 129 / 12 / 49 |
+| | ranger | 151 / 6 / 38 | 224 / 11 / 47 | 178 / 10 / 54 |
+| | zaproxy | 147 / 8 / 40 | 182 / 19 / 34 | 175 / 19 / 58 |
+| | all | 438 / 18 | 604 / 34 | 482 / 41 |
+| `ember-floor-l6v9` | lychee | 141 / 0 / 7 | 87 / 16 / 23 | 119 / 12 / 43 |
+| | ranger | 145 / 3 / 17 | 144 / 16 / 28 | 236 / 41 / 78 |
+| | zaproxy | 184 / 9 / 18 | 179 / 8 / 22 | 183 / 32 / 57 |
+| | all | 470 / 12 | 410 / 40 | 538 / 85 |
 
 - DeepSeek V4.1 Flash (2026-12-08): lychee's arm 1 ran on OpenCode and
   the rest on Vibe ([above](#when-layer-6-is-done)). Arm 1 and arm 2 saw
   the earlier tools note, which named `process.*`; the report arm's fourth
-  pass had the current note, with subagents off. EA had fewer useful items
-  than the report arm on lychee and more wrong claims on ranger, so the
-  wrong claims of both arms are being checked blind before criterion 2 is
-  decided for this model.
+  pass had the current note, with subagents off. EA made half the report
+  arm's wrong claims but had fewer useful items on every repository: not
+  passed.
 - Muse Ember 1.1 (2026-12-09, free, Standard mode): every arm on OpenCode.
-  EA had more useful items and fewer wrong claims than the report arm on
-  every repository. All 60 arm 1 questions that were asked were
-  answered; arm 1's six reviews took 2 h 38 min, and the whole test cost
-  nothing.
+  All 60 arm 1 questions that were asked were answered; arm 1's six
+  reviews took 2 h 38 min, and the whole test cost nothing. EA had more
+  useful items and under a third of the report arm's wrong claims overall,
+  but one wrong claim more on zaproxy (9 to 8).
+- Under rubric 1 the same sheets gave DeepSeek's EA and report arms 432 and
+  409 useful items with 36 wrong claims each, and Ember's 440 and 287 with
+  13 and 48. A blind second Opus re-scored every DeepSeek EA and report
+  item marked wrong, and 20 marked useful: it agreed on 81 of 92, and the
+  11 it did not were mostly the rubric's gaps, which rubric 2 closes.
+  Splitting compound items moved the prose arms most: the DeepSeek report
+  arm's items went from 504 to 766, EA's from 557 to 600.
 - In both runs, the remediation plan was never asked on ranger or zaproxy
   (four reviews each): its message needed 25 to 33 KB at its smallest
-  against a 24 KiB budget. The plan is EA's eleventh question there, so
-  these reviews answered ten.
+  against a 24 KiB budget. The report arm's plans on those repositories
+  gave 47 useful DeepSeek items that EA's reviews had no question for.
 
 ## Qualification Corpus
 

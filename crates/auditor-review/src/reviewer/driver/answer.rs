@@ -413,7 +413,7 @@ pub(super) fn accepted_markdown(accepted: &Accepted) -> String {
 /// recommendation with its ID and the findings it resolves, so a step can
 /// adopt it, and each hotspot verdict. Rows cite the evidence the answers
 /// cited. The plan must place every recommendation, so recommendations are
-/// never cut to fit; claims and verdicts are.
+/// never cut to fit; verdicts are, and claims down to none.
 pub(in crate::reviewer) fn earlier_answers(
     answers: &[(QuestionKind, &QuestionAnswer)],
     source_digest: &str,
@@ -450,7 +450,7 @@ pub(in crate::reviewer) fn earlier_answers(
                 )
             });
             let mut items = vec![
-                Item::rows("Claims", claims, usize::MAX),
+                Item::optional_rows("Claims", claims),
                 Item::whole_rows("Recommendations", recommendations),
             ];
             if !answer.verdicts.is_empty() {

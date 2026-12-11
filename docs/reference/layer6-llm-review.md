@@ -125,7 +125,8 @@ counting each span's label and IDs. A span over either limit is named, so
 the reviewer reads the lines it needs. The plan sees the earlier answers,
 with their claim IDs, within 24 KiB, so its steps can rest on them; every
 earlier recommendation is shown, since the plan must place each, and only
-claims and verdicts are cut to fit. The
+claims and verdicts are cut to fit, claims down to none (a list cut to
+none says so). The
 hotspot and plan questions also offer `lifecycle_reownership` (repeated
 work moved to a wider owner).
 
