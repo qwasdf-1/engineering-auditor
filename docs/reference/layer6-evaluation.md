@@ -49,7 +49,8 @@ EA's checks (the [route record](#route-qualification)):
    stability are reported, not gated. The review must also beat the same
    model given the same questions and EA's scan files without Layer 6
    ([value test](#value-test), arm 3), judged blind: fewer wrong claims and
-   at least as many useful items.
+   at least as many useful items. Met on Ember on 2026-12-12
+   ([results](#results)).
 3. **Reachable from a coding agent.** A coding agent's session reaches the
    review through `auditor-mcp`, with EA checking every answer as it does
    on the agent route.
@@ -231,6 +232,9 @@ runs a repository, as Opus labelled them blind under rubric 2:
   with the same 11 wrong claims, and on lychee 58 fewer useful items with
   the same 4 wrong claims: not passed on the floor model the operator
   named first.
+- The operator counted Ember's pass as criterion 2 met on 2026-12-12.
+  DeepSeek's shortfall stands as its own record; its EA arm had more useful
+  items than Ember's (542 to 519) but its report arm many more (604 to 410).
 
 ## Qualification Corpus
 
