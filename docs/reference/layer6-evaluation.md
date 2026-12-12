@@ -193,9 +193,10 @@ runs a repository, as Opus labelled them blind under rubric 2:
 | | ranger | 145 / 3 / 17 | 144 / 16 / 28 | 236 / 41 / 78 |
 | | zaproxy | 184 / 9 / 18 | 179 / 8 / 22 | 183 / 32 / 57 |
 | | all | 470 / 12 | 410 / 40 | 538 / 85 |
-| `deepseek-plan-l6v10` | ranger | 193 / 11 / 50 | 224 / 11 / 47 | 178 / 10 / 54 |
+| `deepseek-plan-l6v10` | lychee | 129 / 7 / 41 | 198 / 4 / 22 | 129 / 12 / 49 |
+| | ranger | 193 / 11 / 50 | 224 / 11 / 47 | 178 / 10 / 54 |
 | | zaproxy | 209 / 14 / 36 | 182 / 19 / 34 | 175 / 19 / 58 |
-| | all, with lychee from `l6v8` | 542 / 29 | 604 / 34 | 482 / 41 |
+| | all | 531 / 32 | 604 / 34 | 482 / 41 |
 | `ember-plan-l6v10` | ranger | 188 / 4 / 15 | 144 / 16 / 28 | 236 / 41 / 78 |
 | | zaproxy | 190 / 4 / 29 | 179 / 8 / 22 | 183 / 32 / 57 |
 | | all, with lychee from `l6v9` | 519 / 8 | 410 / 40 | 538 / 85 |
@@ -235,6 +236,16 @@ runs a repository, as Opus labelled them blind under rubric 2:
 - The operator counted Ember's pass as criterion 2 met on 2026-12-12.
   DeepSeek's shortfall stands as its own record; its EA arm had more useful
   items than Ember's (542 to 519) but its report arm many more (604 to 410).
+- DeepSeek's lychee arm 1 was repeated on 2026-12-12 with the current
+  reviewer, on Vibe, against the same scan and history digest (byte for
+  byte) and `l6v8`'s judged baselines. It did not close the gap: 129
+  useful items, 7 wrong, and 41 partly, against 140, 4, and 12 before.
+  Most of the new partly items state a count or an impact more precisely
+  than the code bears ("fifteen calls" for ten setters, "leaves three" of
+  nine TODOs, a cache effect that other fields of the hashed value
+  dilute). Between two pairs of runs of the same model on the same inputs,
+  partly items moved from 12 to 41, so two runs a repository separate arms
+  only when they differ by more than that.
 
 ## Qualification Corpus
 
