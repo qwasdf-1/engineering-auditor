@@ -142,6 +142,16 @@ class BlindReviewTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 use_baselines_from("new", "old", ["r"])
 
+    def test_every_finished_run_of_arm_one_is_sheeted(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(
+                os.environ, {"EA_ECOSYSTEM_CACHE": root}):
+            source = Path(root, "review-inputs/l/r")
+            source.mkdir(parents=True)
+            for name, record in (("review-1", {}), ("review-3", {}), ("review-10", {}),
+                                 ("review-2", {"stopped": "budget"}), ("review-x", {})):
+                (source / f"{name}.json").write_text(json.dumps(record))
+            self.assertEqual([run for _, run, _ in reviews("l", "r")], [1, 3, 10])
+
 
 if __name__ == "__main__":
     unittest.main()

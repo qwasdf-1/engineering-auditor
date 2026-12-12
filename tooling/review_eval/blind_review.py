@@ -126,9 +126,12 @@ def reviews(label: str, repository: str):
     """(arm, run, record path) of every finished review of the repository."""
     source = cache_root() / "review-inputs" / label / repository
     found = []
-    for run in (1, 2):
-        path = source / f"review-{run}.json"
-        if path.exists() and not json.loads(path.read_text(encoding="utf-8")).get("stopped"):
+    # Arm 1 may be run more often than the baselines; summaries count reviews.
+    numbered = ((int(path.stem.removeprefix("review-")), path)
+                for path in source.glob("review-*.json")
+                if path.stem.removeprefix("review-").isdigit())
+    for run, path in sorted(numbered):
+        if not json.loads(path.read_text(encoding="utf-8")).get("stopped"):
             found.append(("ea", run, path))
     for arm in ("bare", "report") if baselines_label(label) == label else ():
         for run in (1, 2):
