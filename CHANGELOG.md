@@ -285,6 +285,12 @@
 - The reviewer prompt asks for planned reads (every search in one reply,
   every hit worth reading in the next, no line read twice) and for an
   answer checked for IDs and placeholders before it is sent.
+- The reviewer prompt asks for claims no stronger than the code read: a
+  number only when a tool result gives it or the reviewer counted it, an
+  effect only as far as the code carries it (with what else must hold), and
+  a read before any claim the code can settle (whether a branch runs, what
+  a callee does, whether a test pins the case). DeepSeek's partly-correct
+  items on lychee were mostly overstated counts and impacts.
 - A question that ends at the held requests says they are held for the
   closing questions after it, which is also true of the defect search.
 - The Mistral GLM route gives the review 168 requests (was 132) and each

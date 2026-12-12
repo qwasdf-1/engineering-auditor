@@ -246,6 +246,11 @@ runs a repository, as Opus labelled them blind under rubric 2:
   dilute). Between two pairs of runs of the same model on the same inputs,
   partly items moved from 12 to 41, so two runs a repository separate arms
   only when they differ by more than that.
+- After that rerun, the reviewer prompt gained a claim-precision sentence
+  (bundle `review-prompt-bundle:f22d40d3…`): numbers only from a tool
+  result or a count of lines read, effects only as far as the code carries
+  them, and a read before any claim the code can settle. No arm has been
+  rerun on it yet; the runs above used the earlier bundle.
 
 ## Qualification Corpus
 
