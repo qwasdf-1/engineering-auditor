@@ -63,6 +63,7 @@ incompatible change. `language-support.md` lists every detector-language mode.
 | `catalog` | stable | Output follows `detector-manifest.schema.json`. |
 | `version` | stable | |
 | `review transcript`, `review provider discover`, `review history`, `review check-patch`, `review run --experimental-reviewer`, `review qualify`, `review rubric` | experimental | Layer 6 is being rebuilt (see [Layer 6](./layer6-llm-review.md)); `scan --review` and the other `review` subcommands were removed, and `review run` refuses to start without its flag. |
+| `report group`, `report ungroup`, and the `--group-complexity` flag of `scan`, `gate`, and `review check-patch` | experimental | Complexity grouping is opt-in while it is evaluated; see `report-contract.md`. |
 | `donor check`, `donor sync` | internal | Development provenance tooling. |
 | Exit codes | stable | `0` success; `1` policy failure (`gate` failed, with the result on stdout); `2` usage, input, or runtime error (message on stderr). |
 
@@ -90,6 +91,7 @@ incompatible change. `language-support.md` lists every detector-language mode.
 | `.slop.toml` compatibility mapping | experimental | Read only when `auditor.toml` is absent. |
 | `.eaignore` audit-scope files (gitignore syntax, any directory) | experimental | Matched paths are not discovered. |
 | `auditor.toml` `[exclusions.<name>]` keys `paths`, `detectors` (comma-separated) | experimental | Drops the listed detectors' findings under the listed path prefixes. |
+| `auditor.toml` `[grouping]` key `complexity` | experimental | `true` groups per-function complexity findings, as `--group-complexity` does. |
 | Layer 6 route, prompt-bundle, question-template, brief, history-digest, qualification-corpus, and usefulness-sheet files | experimental | |
 
 ## MCP

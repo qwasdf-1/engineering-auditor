@@ -198,6 +198,15 @@ pub fn parse_report_for_digest(report_json: &str) -> Result<crate::AuditReport, 
     report.baseline = parse_baseline_diff(object);
     report.findings = parse_findings_for_digest(object)?;
     report.suppressed_findings = parse_suppressed_findings(object);
+    report.finding_grouping = object
+        .get("finding_grouping")
+        .map(|grouping| {
+            grouping
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| "finding_grouping must be a string".to_string())
+        })
+        .transpose()?;
     Ok(report)
 }
 
@@ -456,6 +465,15 @@ fn parse_finding_for_digest(value: &Value) -> Result<auditor_core::Finding, Stri
         .collect::<Result<BTreeMap<_, _>, String>>()?;
     let identity = parse_identity(object)?;
     let provenance = required_object_field(object, "provenance")?;
+    let members = match object.get("members") {
+        None => Vec::new(),
+        Some(members) => members
+            .as_array()
+            .ok_or_else(|| "finding members must be an array".to_string())?
+            .iter()
+            .map(parse_finding_for_digest)
+            .collect::<Result<_, _>>()?,
+    };
     Ok(Finding {
         id,
         detector,
@@ -476,6 +494,7 @@ fn parse_finding_for_digest(value: &Value) -> Result<auditor_core::Finding, Stri
             origin: required_string(provenance, "origin")?,
             span_precision: required_string(provenance, "span_precision")?,
         },
+        members,
     })
 }
 

@@ -29,6 +29,9 @@ pub(super) struct ScanOptions {
     /// `--summary-only`: restricts `--format human` digest to sections 1-3 +
     /// footer. Errors when combined with `--format json`/`--format sarif`.
     pub summary_only: bool,
+    /// `--group-complexity`: one `complex_function` finding per symbol for
+    /// its per-function complexity metrics.
+    pub group_complexity: bool,
     profile: String,
     include_references: bool,
     paths: BTreeSet<String>,
@@ -126,6 +129,7 @@ impl ScanOptions {
             "--no-color" => self.no_color = true,
             "--quiet" => self.quiet = true,
             "--summary-only" => self.summary_only = true,
+            "--group-complexity" => self.group_complexity = true,
             _ => return false,
         }
         true
@@ -248,6 +252,7 @@ impl Default for ScanOptions {
             no_color: false,
             quiet: false,
             summary_only: false,
+            group_complexity: false,
             paths: BTreeSet::new(),
             changed_ranges_json: None,
             #[cfg(feature = "graph-analysis")]

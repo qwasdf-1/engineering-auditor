@@ -266,6 +266,23 @@ Prefer a baseline entry with a reason over an exclusion when the finding is
 real but accepted; use an exclusion when a detector does not fit a directory
 at all.
 
+Complexity grouping (experimental) reports one `complex_function` finding per
+function in place of its separate complexity metrics (cognitive complexity,
+branches, NPath, nesting depth, Halstead volume, locals, statements, returns),
+as `scan --group-complexity` does:
+
+```toml
+[grouping]
+complexity = true
+```
+
+Each grouped finding keeps its metric findings whole as `members`. An inline
+suppression of one metric still applies and leaves that metric out of the
+group. A baseline made without grouping keeps working when grouping is turned
+on; `auditor baseline rekey` turns it into a grouped baseline. `auditor report
+group` and `auditor report ungroup` convert a saved report either way without
+rescanning.
+
 ## Inline suppressions
 
 To accept one finding where it stands, put a comment on its line, or alone on

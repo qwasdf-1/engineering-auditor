@@ -112,6 +112,7 @@ pub struct PatchChecker<'p> {
     scratch: ScratchDirectory,
     base: OnceCell<Result<Base, String>>,
     copies: Cell<usize>,
+    group_complexity: bool,
 }
 
 impl<'p> PatchChecker<'p> {
@@ -155,7 +156,15 @@ impl<'p> PatchChecker<'p> {
             tests,
             base: OnceCell::new(),
             copies: Cell::new(0),
+            group_complexity: false,
         })
+    }
+
+    /// Scans each copy with per-function complexity findings grouped, as
+    /// the report under review was.
+    pub fn with_complexity_grouping(mut self, group_complexity: bool) -> Self {
+        self.group_complexity = group_complexity;
+        self
     }
 
     /// Checks one patch that claims to resolve `cited` findings.
@@ -260,6 +269,7 @@ impl<'p> PatchChecker<'p> {
                 color: ColorMode::Plain,
                 summary_only: false,
                 review_loader: Box::new(NoReviewArtifactLoader),
+                group_complexity: self.group_complexity,
             },
             self.provider,
         )
@@ -273,7 +283,10 @@ fn reported_ids(report: &AuditReport) -> BTreeSet<String> {
     report
         .findings
         .iter()
-        .map(|finding| finding.id.clone())
+        .flat_map(|finding| {
+            std::iter::once(finding.id.clone())
+                .chain(finding.members.iter().map(|member| member.id.clone()))
+        })
         .chain(
             report
                 .suppressed_findings
@@ -331,9 +344,15 @@ fn compare(check: &mut PatchCheck, base: &Base, report: &AuditReport) -> Result<
         .partition(|id| reported.contains(id));
     check.resolved_findings = resolved;
     check.remaining_findings = remaining;
+    // Members, not the grouped finding: a patch that pushes a grouped
+    // function over one more budget adds that member.
     check.added_findings = report
         .findings
         .iter()
+        .flat_map(|finding| match finding.members.as_slice() {
+            [] => std::slice::from_ref(finding),
+            members => members,
+        })
         .filter(|finding| !base.findings.contains(&finding.id))
         .map(|finding| {
             let location = finding.locations.first();

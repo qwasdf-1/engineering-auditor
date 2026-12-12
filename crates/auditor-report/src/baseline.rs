@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
-use crate::baseline_match::{match_baseline, BaselineMatch, MatchSubject};
+use crate::baseline_match::{BaselineMatch, MatchSubject};
 use crate::{
     parse_report_findings, parse_report_identity, validate_report_json, AuditReport,
     ReportIdentity, BASELINE_SCHEMA_VERSION, EVIDENCE_GRAPH_SCHEMA_VERSION, REPORT_SCHEMA_VERSION,
@@ -127,24 +127,28 @@ impl BaselineDocument {
             .iter()
             .map(|finding| (finding.id.as_str(), finding))
             .collect::<BTreeMap<_, _>>();
-        let accepted = self
-            .entries
-            .iter()
-            .map(BaselineEntry::match_subject)
-            .collect::<Vec<_>>();
-        let subjects = current
-            .iter()
-            .map(crate::ParsedFinding::match_subject)
-            .collect::<Vec<_>>();
-        let matched = match_baseline(&accepted, &subjects);
+        let lifted = crate::baseline_grouping::lift(
+            self,
+            &crate::parse_report_for_digest(report_json)?.findings,
+        );
+        let matched = lifted.matched;
         let carried = matched
             .carried
             .iter()
             .map(|carried| (carried.baseline_id.as_str(), carried.current_id.as_str()))
             .collect::<BTreeMap<_, _>>();
-        let entries = self
+        // Member entries of a group accepted through its members become one
+        // entry for the group, keeping each distinct reason.
+        let consumed = lifted
+            .through_members
+            .values()
+            .flatten()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>();
+        let mut entries = self
             .entries
             .iter()
+            .filter(|entry| !consumed.contains(entry.id.as_str()))
             .filter_map(|entry| {
                 let current_id = carried.get(entry.id.as_str()).copied().unwrap_or(&entry.id);
                 match by_id.get(current_id) {
@@ -152,7 +156,21 @@ impl BaselineDocument {
                     None => (!prune_resolved).then(|| entry.clone()),
                 }
             })
-            .collect();
+            .collect::<Vec<_>>();
+        for (group, members) in &lifted.through_members {
+            let reasons = self
+                .entries
+                .iter()
+                .filter(|entry| members.contains(&entry.id))
+                .map(|entry| entry.reason.as_str())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>();
+            entries.push(BaselineEntry::from_parsed(
+                by_id[group.as_str()],
+                reasons.join("; "),
+            ));
+        }
         Ok((Self::new(identity, entries), matched))
     }
 

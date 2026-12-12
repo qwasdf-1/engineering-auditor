@@ -8,21 +8,28 @@ use auditor_core::{
 };
 
 mod baseline;
+mod baseline_grouping;
 mod baseline_match;
 mod coverage;
 mod evidence_graph;
 mod evidence_support;
+mod grouping;
 mod human;
 mod json;
 mod parser;
+mod reload;
 pub mod sarif;
 
 pub use baseline::{
     parse_baseline_document, parse_legacy_baseline_reasons, BaselineDocument, BaselineEntry,
 };
+pub use baseline_grouping::match_report_baseline;
 pub use baseline_match::{match_baseline, BaselineMatch, CarriedFinding, CarryPass, MatchSubject};
 pub use evidence_graph::{
     EvidenceGraph, GraphCompleteness, GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind,
+};
+pub use grouping::{
+    group_complexity, ungroup, COMPLEXITY_GROUPING, COMPLEXITY_MEMBERS, COMPLEX_FUNCTION,
 };
 pub use human::{
     report_markdown_document, report_to_human, report_to_human_plain, ColorMode, HumanFooter,
@@ -33,6 +40,7 @@ pub use parser::{
     extract_finding_ids, parse_report_findings, parse_report_for_digest, parse_report_identity,
     parse_repository_map_reference, validate_report_json, ParsedFinding, ReportIdentity,
 };
+pub use reload::parse_report;
 
 pub type DetectorReport = DetectorContract;
 pub type FileReport = AnalysisFile;
@@ -301,6 +309,9 @@ pub struct AuditReport {
     /// Findings inline `auditor-ignore` comments removed, with their reasons.
     pub suppressed_findings: Vec<SuppressedFinding>,
     pub evidence_graph: EvidenceGraph,
+    /// `Some(COMPLEXITY_GROUPING)` when per-function complexity findings were
+    /// grouped into `complex_function` findings.
+    pub finding_grouping: Option<String>,
 }
 
 impl AuditReport {
@@ -328,6 +339,7 @@ impl AuditReport {
             external_inputs: Vec::new(),
             baseline: BaselineDiff::none(),
             findings: Vec::new(),
+            finding_grouping: None,
             suppressed_findings: Vec::new(),
             evidence_graph: EvidenceGraph::new(),
         }
@@ -385,29 +397,7 @@ impl AuditReport {
         let text = fs::read_to_string(baseline_path)
             .map_err(|error| format!("failed to read baseline document: {error}"))?;
         let baseline = parse_baseline_document(&text)?;
-        if baseline.identity() != self.identity() {
-            return Err(
-                "baseline identity is incompatible with the current analysis contract".to_string(),
-            );
-        }
-        let accepted = baseline
-            .entries
-            .iter()
-            .map(BaselineEntry::match_subject)
-            .collect::<Vec<_>>();
-        let current = self
-            .findings
-            .iter()
-            .map(|finding| MatchSubject {
-                id: &finding.id,
-                detector: &finding.detector,
-                title: &finding.title,
-                path: finding.primary_path(),
-                message: &finding.message,
-                identity: &finding.identity,
-            })
-            .collect::<Vec<_>>();
-        let matched = match_baseline(&accepted, &current);
+        let matched = match_report_baseline(&baseline, self)?;
         self.baseline = BaselineDiff::from_match(baseline_path.display().to_string(), matched);
         self.external_inputs.push(ExternalInput::from_text(
             ExternalInputMetadata::supplemental(
@@ -512,7 +502,10 @@ fn analysis_contract_digest(report: &AuditReport) -> String {
 
 fn detector_counts(findings: &[Finding]) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
-    for finding in findings {
+    for finding in findings
+        .iter()
+        .flat_map(|finding| std::iter::once(finding).chain(&finding.members))
+    {
         *counts.entry(finding.detector.clone()).or_default() += 1;
     }
     counts
@@ -918,6 +911,11 @@ mod tests {
         assert_eq!(
             graph_schema["properties"]["schema_version"]["const"],
             EVIDENCE_GRAPH_SCHEMA_VERSION
+        );
+        assert_eq!(
+            report_schema["$defs"]["repository_map_reference"]["properties"]["schema_version"]
+                ["const"],
+            REPOSITORY_MAP_SCHEMA_VERSION
         );
         assert_eq!(
             baseline_schema["properties"]["schema_version"]["const"],

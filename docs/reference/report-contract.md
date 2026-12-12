@@ -64,6 +64,30 @@ the top-level `suppressed_findings`, one object per finding with its `id`,
 nothing was suppressed. Invalid suppressions are `invalid_suppression`
 findings.
 
+Complexity grouping (experimental; `scan --group-complexity` or
+`[grouping] complexity = true` in `auditor.toml`) runs after suppressions and
+configuration. Every finding of `cognitive_complexity`, `function_complexity`,
+`npath_complexity`, `excessive_nesting_depth`,
+`halstead_information_density`, `too_many_locals`, `too_many_statements`, or
+`too_many_returns` anchored on the same `symbol:` in the same file becomes one
+`complex_function` finding, even when only one metric fires, so its ID does
+not change as metrics start or stop firing. Its identity is that anchor (plus
+the ordinal when a detector fired more than once on the anchor: overloads are
+split by ordinal, never merged). Severity and confidence are the members'
+highest; `evidence` holds `function`, `detectors`, and `member_ids`; and
+`members` holds every member finding unchanged. The report adds the
+`complex_function` detector contract (the members' roles and, per language,
+their strongest mode) with one capability execution, sets the top-level
+`finding_grouping` to `complexity_v1`, and still counts members in their own
+detectors' `finding_count`. Findings without a symbol anchor are not grouped.
+`members` and `finding_grouping` are absent from an ungrouped report, which is
+byte-identical to one written before grouping existed.
+
+`auditor report group --report <r>` and `auditor report ungroup --report <r>`
+rewrite a saved report between the two forms without rescanning; grouping is
+lossless, so ungrouping a grouped report restores it byte for byte. Grouping
+an ungrouped report gives the report a grouped scan of the same tree writes.
+
 Analysis-affecting inputs, including an authoritative repository graph or
 co-edit journal, are content-digested into analysis identity. Baseline policy,
 repository-map publication, review policy, prompts, provider calls, and review
@@ -255,6 +279,19 @@ recommendation.
 `baseline rekey --baseline <b> --report <r> [--prune-resolved]` rebinds exact
 and carried entries to their current findings, keeping review reasons; it
 tolerates a changed analysis contract digest but never accepts new findings.
+
+Baselines see through grouped findings. Matching runs over every reported
+finding and every member; a `complex_function` finding is accepted when its
+own ID matches or when every member does, and a group with any unaccepted
+member is new. A grouped report accepts a baseline whose identity equals the
+report's own or the identity the report has ungrouped, so a baseline made
+without grouping keeps working when grouping is turned on. `baseline rekey`
+against a grouped report replaces the member entries of each accepted group
+with one entry for the group that keeps each distinct reason. An ungrouped
+scan refuses a grouped baseline and says to scan with `--group-complexity`.
+Patch checks (`review check-patch --group-complexity`, and `review run` on a
+grouped report) accept a grouped finding or a member as a cited finding and
+list added members, not groups, as added findings.
 `baseline migrate --baseline <old> --from-report <previous> --report <current>`
 moves a baseline across finding-ID versions: both reports must scan the same
 source tree, findings correspond by detector, location, and message, and

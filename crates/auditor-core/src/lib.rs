@@ -290,6 +290,9 @@ pub struct Finding {
     pub evidence: BTreeMap<String, EvidenceValue>,
     pub identity: BTreeMap<String, String>,
     pub provenance: FindingProvenance,
+    /// The findings a grouped finding stands for, kept whole so grouping is
+    /// lossless; empty on every finding a detector emits.
+    pub members: Vec<Finding>,
 }
 
 impl PartialEq for Finding {
@@ -306,6 +309,7 @@ impl PartialEq for Finding {
             && self.evidence == other.evidence
             && self.identity == other.identity
             && self.provenance == other.provenance
+            && self.members == other.members
     }
 }
 
@@ -523,6 +527,7 @@ impl FindingBuilder {
             evidence: self.evidence,
             identity: self.identity,
             provenance: self.provenance,
+            members: Vec::new(),
         }
     }
 }

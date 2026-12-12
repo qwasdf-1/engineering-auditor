@@ -80,6 +80,10 @@
       "type": "array",
       "items": { "$ref": "#/$defs/suppressed_finding" }
     },
+    "finding_grouping": {
+      "description": "Present when per-function complexity findings were grouped (--group-complexity): each complex_function finding carries its member findings whole.",
+      "enum": ["complexity_v1"]
+    },
     "evidence_graph": { "$ref": "evidence-graph.schema.json" }
   },
   "$defs": {
@@ -260,7 +264,7 @@
         "edge_count"
       ],
       "properties": {
-        "schema_version": { "type": "integer", "const": 1 },
+        "schema_version": { "type": "integer", "const": 2 },
         "status": { "enum": ["absent", "present"] },
         "path": { "type": ["string", "null"] },
         "digest": { "type": ["string", "null"] },
@@ -530,7 +534,13 @@
           "type": "array",
           "items": { "type": "string" }
         },
-        "provenance": { "$ref": "#/$defs/provenance" }
+        "provenance": { "$ref": "#/$defs/provenance" },
+        "members": {
+          "description": "On a grouped complex_function finding only: the findings it stands for, unchanged.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/finding" }
+        }
       }
     }
   }

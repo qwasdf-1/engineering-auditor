@@ -103,6 +103,7 @@ fn run_check_patch(args: &[String]) -> Result<String, String> {
     let mut profile = ScanProfile::Full;
     let mut brief = None;
     let mut include_references = false;
+    let mut group_complexity = false;
     let mut output = None;
     consume_arguments(args, |argument, cursor| {
         match argument {
@@ -115,6 +116,7 @@ fn run_check_patch(args: &[String]) -> Result<String, String> {
                 brief = Some(parse_file(&path, "review brief", ReviewBrief::parse)?);
             }
             "--include-references" => include_references = true,
+            "--group-complexity" => group_complexity = true,
             "--output" => output = Some(PathBuf::from(cursor.required(argument)?)),
             other => return Err(format!("unknown review check-patch argument `{other}`")),
         }
@@ -144,7 +146,8 @@ fn run_check_patch(args: &[String]) -> Result<String, String> {
         excluded_paths: output.iter().cloned().collect::<BTreeSet<_>>(),
         history_root: None,
     };
-    let checker = PatchChecker::new(&repo_root, analysis, &NoGraphProvider, tests)?;
+    let checker = PatchChecker::new(&repo_root, analysis, &NoGraphProvider, tests)?
+        .with_complexity_grouping(group_complexity);
     let check = checker.check(&patch, &cited);
     publish(output, &check)
 }

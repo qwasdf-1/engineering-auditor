@@ -346,6 +346,7 @@ fn run_scan_job(args: ScanJobArgs) -> Result<Value, String> {
             color: ColorMode::Plain,
             summary_only: false,
             review_loader: Box::new(NoReviewArtifactLoader),
+            group_complexity: false,
         },
         &NoGraphProvider,
     )

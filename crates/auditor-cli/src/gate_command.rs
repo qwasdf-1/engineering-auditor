@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use auditor_report::{
-    match_baseline, parse_baseline_document, parse_report_findings, parse_report_identity,
-    BaselineEntry, CarriedFinding, ParsedFinding,
+    match_report_baseline, parse_baseline_document, parse_report, parse_report_findings,
+    CarriedFinding,
 };
 
 use crate::arg_cursor::ArgCursor;
@@ -13,10 +13,9 @@ pub(crate) const POLICY_FAILURE: &str = "__AUDITOR_POLICY_FAILURE__";
 pub(crate) fn run_gate(args: &[String]) -> Result<String, String> {
     let options = GateOptions::parse(args)?;
     let report_json = scan_command::run_scan(&options.scan_args)?;
-    let current_identity = parse_report_identity(&report_json)?;
     let current = parse_report_findings(&report_json)?;
     let result = if let Some(path) = options.baseline {
-        compare_baseline(&path, &current_identity, &current)?
+        compare_baseline(&path, &parse_report(&report_json)?, &current)?
     } else {
         compare_budget(
             options.max_findings.expect("validated policy mode"),
@@ -174,30 +173,15 @@ impl GateResult {
 
 fn compare_baseline(
     path: &PathBuf,
-    current_identity: &auditor_report::ReportIdentity,
+    report: &auditor_report::AuditReport,
     current: &[auditor_report::ParsedFinding],
 ) -> Result<GateResult, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|_| policy_error("baseline_required", "missing", current.len()))?;
     let baseline = parse_baseline_document(&text)
         .map_err(|_| policy_error("baseline_required", "incomparable", current.len()))?;
-    if &baseline.identity() != current_identity {
-        return Err(policy_error(
-            "baseline_required",
-            "incomparable",
-            current.len(),
-        ));
-    }
-    let accepted = baseline
-        .entries
-        .iter()
-        .map(BaselineEntry::match_subject)
-        .collect::<Vec<_>>();
-    let subjects = current
-        .iter()
-        .map(ParsedFinding::match_subject)
-        .collect::<Vec<_>>();
-    let matched = match_baseline(&accepted, &subjects);
+    let matched = match_report_baseline(&baseline, report)
+        .map_err(|_| policy_error("baseline_required", "incomparable", current.len()))?;
     let new_findings = current
         .iter()
         .filter(|finding| matched.new.contains(&finding.id))

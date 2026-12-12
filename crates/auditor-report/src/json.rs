@@ -65,6 +65,10 @@ fn report_value(report: &AuditReport) -> Value {
             "role": role,
         })).collect::<Vec<_>>(),
     });
+    // Present only on a grouped report, so other reports are unchanged.
+    if let Some(grouping) = &report.finding_grouping {
+        value["finding_grouping"] = json!(grouping);
+    }
     // Present only when a comment suppressed something, so reports without
     // suppressions are unchanged.
     if !report.suppressed_findings.is_empty() {
@@ -240,7 +244,7 @@ fn finding_value(finding: &Finding) -> Value {
         .iter()
         .map(|(key, value)| (key.clone(), evidence_value(value)))
         .collect::<Map<_, _>>();
-    json!({
+    let mut value = json!({
         "category": finding.category,
         "confidence": finding.confidence.as_str(),
         "detector": finding.detector,
@@ -267,7 +271,17 @@ fn finding_value(finding: &Finding) -> Value {
         "recommendation": finding.recommendation,
         "severity": finding.severity.as_str(),
         "title": finding.title,
-    })
+    });
+    // Present only on a grouped finding, so other findings are unchanged.
+    if !finding.members.is_empty() {
+        value["members"] = finding
+            .members
+            .iter()
+            .map(finding_value)
+            .collect::<Vec<_>>()
+            .into();
+    }
+    value
 }
 
 fn evidence_value(value: &EvidenceValue) -> Value {

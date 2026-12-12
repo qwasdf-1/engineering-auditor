@@ -62,6 +62,9 @@ pub struct AuditorConfig {
     pub detectors: BTreeMap<String, DetectorConfig>,
     pub layering: LayeringConfig,
     pub exclusions: Vec<PathExclusion>,
+    /// `[grouping] complexity = true`: report per-function complexity
+    /// findings grouped, as `scan --group-complexity` does.
+    pub group_complexity: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -100,8 +103,11 @@ impl AuditorConfig {
         let mut detectors: BTreeMap<String, DetectorConfig> = BTreeMap::new();
         let mut layering = LayeringConfig::default();
         let mut exclusions = Vec::new();
+        let mut group_complexity = false;
         for (section, props) in &sections {
-            if let Some(name) = section.strip_prefix("exclusions.") {
+            if section == "grouping" {
+                group_complexity = props.get("complexity").is_some_and(|value| value == "true");
+            } else if let Some(name) = section.strip_prefix("exclusions.") {
                 exclusions.push(parse_exclusion(name, props));
             } else {
                 apply_config_section(section, props, &mut detectors, &mut layering);
@@ -111,6 +117,7 @@ impl AuditorConfig {
             detectors,
             layering,
             exclusions,
+            group_complexity,
         }
     }
 

@@ -4,6 +4,19 @@
 
 ### Added
 
+- Complexity grouping (experimental, opt-in): `scan --group-complexity` (also
+  `gate` and `review check-patch`), or `[grouping] complexity = true` in
+  `auditor.toml`, reports one `complex_function` finding per function for its
+  complexity metrics (cognitive complexity, branches, NPath, nesting depth,
+  Halstead volume, locals, statements, returns). The grouped finding keeps its
+  member findings whole (`members`), and the report records
+  `finding_grouping: "complexity_v1"`. Ungrouped reports are unchanged. On the
+  value-test corpus, ranger goes from 4,948 findings to 3,372 and zaproxy from
+  1,550 to 1,221. Baselines made without grouping keep working when it is
+  turned on, `baseline rekey` turns them into grouped baselines, and
+  `report group` / `report ungroup` rewrite a saved report either way without
+  rescanning (losslessly: ungrouping restores the original bytes).
+
 - An OpenCode agent route may name its own OpenAI-compatible provider
   (`provider`: ID, HTTPS base URL, key variable, token limits), its key
   passed from EA's environment to the server's alone.
@@ -662,6 +675,11 @@
   what it was for.
 
 ### Fixed
+
+- `contracts/audit-report.schema.json` required `repository_map.schema_version`
+  to be 1, but reports have written 2 since map v2, so every report failed
+  validation against the published schema. The schema now says 2, and a test
+  ties it to the code's constant.
 
 - A Java import of a class that two modules both define resolved to
   whichever path sorted first, so a shim importing its own

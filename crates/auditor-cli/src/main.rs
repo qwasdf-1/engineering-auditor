@@ -8,6 +8,7 @@ mod baseline_command;
 mod catalog_command;
 mod digest_command;
 mod gate_command;
+mod report_command;
 mod review_command;
 mod review_qualify;
 mod review_run;
@@ -51,7 +52,7 @@ fn dispatch_command(command: &str, args: &[String]) -> Result<String, String> {
         "scan" => scan_command::run_scan(args),
         "gate" => gate_command::run_gate(args),
         "review" => review_command::run_review(args),
-        "baseline" | "catalog" | "digest" | "donor" => dispatch_auxiliary(command, args),
+        "baseline" | "catalog" | "digest" | "donor" | "report" => dispatch_auxiliary(command, args),
         "version" | "--version" | "-V" => Ok(env!("CARGO_PKG_VERSION").to_string()),
         "help" | "--help" | "-h" => Ok(help()),
         other => Err(format!("unknown command `{other}`\n{}", help())),
@@ -64,6 +65,7 @@ fn dispatch_auxiliary(command: &str, args: &[String]) -> Result<String, String> 
         "catalog" => catalog_command::run_catalog(args),
         "digest" => digest_command::run_digest(args),
         "donor" => run_donor(args),
+        "report" => report_command::run_report(args),
         _ => Err(format!("unknown auxiliary command `{command}`")),
     }
 }
@@ -79,7 +81,7 @@ fn run_donor(args: &[String]) -> Result<String, String> {
 
 fn help() -> String {
     String::from(
-        "Engineering Auditor\n\nCommands:\n  scan --repo-root <path> [--profile gating|full] [--format json|sarif|human] [--output <report>] [--path <relative>] [--changed-ranges-json <json>] [--include-references] [--baseline <baseline.json>] [--repo-graph <json>] [--co-edit-journal <json>] [--no-color] [--quiet] [--summary-only]\n  gate --repo-root <path> (--baseline <baseline.json> | --max-findings <n>) [--output-dir <path>]\n  review transcript --input <transcript.json> [--output <transcript.md>] [--model-input-only] [--stage-prefix <prefix> ...] [experimental]\n  review provider discover --routes <routes-v2.json> --allow-hosted-review [--output <artifact.json>] [experimental]\n  review history --repo-root <path> [--window-days <n>] [--output <history.json>] [experimental]\n  review check-patch --repo-root <path> --patch <diff> --resolves <finding-id> ... [--profile gating|full] [--brief <brief.json>] [--include-references] [--output <check.json>] [experimental]\n  review run --experimental-reviewer --report <report.json> (--routes <routes-v2.json> | --agent-route <agent-route.json>) --allow-hosted-review [--repo-root <path>] [--brief <brief.json>] [--history <history.json>] [--check-patches] [--max-patch-checks <n>] [--include-references] [--transcript <transcript.json>] [--output <review.json>] [--resume <stopped-review.json>] [experimental]\n  review qualify --report <report.json> --repo-root <path> --review <review.json> ... (--routes <routes-v2.json> | --agent-route <agent-route.json>) [--brief <brief.json>] [--history <history.json>] [--scores <usefulness.json> ...] [--min-overlap <share>] [--min-defect-correctness <share>] [--output <qualification.json>] [experimental]\n  review rubric --review <review.json> [--output <usefulness.json>] [experimental]\n  digest --report <report.json> [--output <human.md>] [--no-color] [--summary-only]\n  digest --repo-root <path> [--output <human.md>] [--format human] [--profile gating|full] [--no-color] [--summary-only]\n  baseline create --report <report.json> --reason <review reason>\n  baseline rekey --baseline <baseline.json> --report <report.json> [--prune-resolved]\n  baseline migrate --baseline <old-baseline.json> --from-report <previous-auditor-report.json> --report <report.json>\n  catalog [--profile gating|full] [--format json]\n  donor check [internal]\n  donor sync [internal]\n  version\n\n[experimental] surfaces may change in any release; [internal] commands are development tooling. See docs/reference/stability.md.",
+        "Engineering Auditor\n\nCommands:\n  scan --repo-root <path> [--profile gating|full] [--format json|sarif|human] [--output <report>] [--group-complexity] [--path <relative>] [--changed-ranges-json <json>] [--include-references] [--baseline <baseline.json>] [--repo-graph <json>] [--co-edit-journal <json>] [--no-color] [--quiet] [--summary-only]\n  gate --repo-root <path> (--baseline <baseline.json> | --max-findings <n>) [--output-dir <path>]\n  review transcript --input <transcript.json> [--output <transcript.md>] [--model-input-only] [--stage-prefix <prefix> ...] [experimental]\n  review provider discover --routes <routes-v2.json> --allow-hosted-review [--output <artifact.json>] [experimental]\n  review history --repo-root <path> [--window-days <n>] [--output <history.json>] [experimental]\n  review check-patch --repo-root <path> --patch <diff> --resolves <finding-id> ... [--profile gating|full] [--brief <brief.json>] [--include-references] [--group-complexity] [--output <check.json>] [experimental]\n  review run --experimental-reviewer --report <report.json> (--routes <routes-v2.json> | --agent-route <agent-route.json>) --allow-hosted-review [--repo-root <path>] [--brief <brief.json>] [--history <history.json>] [--check-patches] [--max-patch-checks <n>] [--include-references] [--transcript <transcript.json>] [--output <review.json>] [--resume <stopped-review.json>] [experimental]\n  review qualify --report <report.json> --repo-root <path> --review <review.json> ... (--routes <routes-v2.json> | --agent-route <agent-route.json>) [--brief <brief.json>] [--history <history.json>] [--scores <usefulness.json> ...] [--min-overlap <share>] [--min-defect-correctness <share>] [--output <qualification.json>] [experimental]\n  review rubric --review <review.json> [--output <usefulness.json>] [experimental]\n  digest --report <report.json> [--output <human.md>] [--no-color] [--summary-only]\n  digest --repo-root <path> [--output <human.md>] [--format human] [--profile gating|full] [--no-color] [--summary-only]\n  baseline create --report <report.json> --reason <review reason>\n  baseline rekey --baseline <baseline.json> --report <report.json> [--prune-resolved]\n  baseline migrate --baseline <old-baseline.json> --from-report <previous-auditor-report.json> --report <report.json>\n  report group --report <report.json> [--output <grouped.json>] [experimental]\n  report ungroup --report <grouped.json> [--output <report.json>] [experimental]\n  catalog [--profile gating|full] [--format json]\n  donor check [internal]\n  donor sync [internal]\n  version\n\n[experimental] surfaces may change in any release; [internal] commands are development tooling. See docs/reference/stability.md.",
     )
 }
 
@@ -104,7 +106,10 @@ mod tests {
     fn help_labels_experimental_and_internal_surfaces() {
         let text = help();
         for line in text.lines().map(str::trim) {
-            if line.starts_with("scan --review") || line.starts_with("review ") {
+            if line.starts_with("scan --review")
+                || line.starts_with("review ")
+                || line.starts_with("report ")
+            {
                 assert!(line.ends_with("[experimental]"), "{line}");
             } else if line.starts_with("donor ") {
                 assert!(line.ends_with("[internal]"), "{line}");

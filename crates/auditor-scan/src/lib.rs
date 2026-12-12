@@ -58,6 +58,9 @@ pub struct ScanRequest {
     /// CLI `scan --review` path injects a real loader in Task 11. Defaults
     /// to [`NoReviewArtifactLoader`] for the plain scan path.
     pub review_loader: Box<dyn ReviewArtifactLoader>,
+    /// `--group-complexity`: group per-function complexity findings (also
+    /// on when the repository's `auditor.toml` sets `[grouping] complexity`).
+    pub group_complexity: bool,
 }
 
 pub struct ScanResult {
@@ -76,7 +79,10 @@ pub fn run_scan(request: ScanRequest, provider: &dyn GraphProvider) -> Result<Sc
         color,
         summary_only,
         review_loader,
+        group_complexity,
     } = request;
+    let group_complexity = group_complexity
+        || auditor_detectors::AuditorConfig::from_root(&repo_root).group_complexity;
     let profile = analysis.profile;
     let method = analysis.discovery.method;
     let scope = analysis.scope.clone();
@@ -106,6 +112,9 @@ pub fn run_scan(request: ScanRequest, provider: &dyn GraphProvider) -> Result<Sc
             method.as_str(),
         );
         report.suppressed_findings = repository_analysis.suppressed;
+        if group_complexity {
+            auditor_report::group_complexity(&mut report)?;
+        }
         if let Some(repository_map) = repository_analysis.repository_map {
             report.repository_map = RepositoryMapReference::available(repository_map);
         }
@@ -268,6 +277,7 @@ mod tests {
             color: ColorMode::Plain,
             summary_only: false,
             review_loader: Box::new(NoReviewArtifactLoader),
+            group_complexity: false,
         }
     }
 
@@ -345,6 +355,7 @@ mod tests {
             color: ColorMode::Plain,
             summary_only: false,
             review_loader: Box::new(NoReviewArtifactLoader),
+            group_complexity: false,
         };
         let result = run_scan(request, &NoGraphProvider).expect("human scan succeeds");
         // Digest is the rendered output.
@@ -416,6 +427,7 @@ mod tests {
             color: ColorMode::Plain,
             summary_only: false,
             review_loader: Box::new(NoReviewArtifactLoader),
+            group_complexity: false,
         };
         let err = match run_scan(request, &NoGraphProvider) {
             Ok(_) => panic!("expected baseline parse failure"),

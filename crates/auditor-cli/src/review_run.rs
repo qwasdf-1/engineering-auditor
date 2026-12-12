@@ -147,12 +147,10 @@ fn review(options: Options) -> Result<String, String> {
             excluded_paths: artifacts.into_iter().flatten().collect::<BTreeSet<_>>(),
             history_root: None,
         };
-        Some(ScanChecker(PatchChecker::new(
-            &repo_root,
-            analysis,
-            &NoGraphProvider,
-            tests,
-        )?))
+        Some(ScanChecker(
+            PatchChecker::new(&repo_root, analysis, &NoGraphProvider, tests)?
+                .with_complexity_grouping(report.get("finding_grouping").is_some()),
+        ))
     } else {
         None
     };

@@ -57,6 +57,7 @@ pub(crate) fn run_scan_with_overrides(
             color,
             summary_only,
             review_loader: Box::new(NoReviewArtifactLoader),
+            group_complexity: options.group_complexity,
         },
         &provider,
     )
