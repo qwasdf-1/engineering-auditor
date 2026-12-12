@@ -200,6 +200,10 @@ runs a repository, as Opus labelled them blind under rubric 2:
 | `ember-plan-l6v10` | ranger | 188 / 4 / 15 | 144 / 16 / 28 | 236 / 41 / 78 |
 | | zaproxy | 190 / 4 / 29 | 179 / 8 / 22 | 183 / 32 / 57 |
 | | all, with lychee from `l6v9` | 519 / 8 | 410 / 40 | 538 / 85 |
+| `deepseek-precise-l6v11` (EA: three runs) | lychee | 230 / 9 / 36 | 198 / 4 / 22 | 129 / 12 / 49 |
+| | ranger | 309 / 13 / 48 | 224 / 11 / 47 | 178 / 10 / 54 |
+| | zaproxy | 271 / 13 / 59 | 182 / 19 / 34 | 175 / 19 / 58 |
+| | all (EA per two runs: 540 / 23) | 810 / 35 | 604 / 34 | 482 / 41 |
 
 - DeepSeek V4.1 Flash (2026-12-08): lychee's arm 1 ran on OpenCode and
   the rest on Vibe ([above](#when-layer-6-is-done)). Arm 1 and arm 2 saw
@@ -251,6 +255,27 @@ runs a repository, as Opus labelled them blind under rubric 2:
   result or a count of lines read, effects only as far as the code carries
   them, and a read before any claim the code can settle. No arm has been
   rerun on it yet; the runs above used the earlier bundle.
+- The `precise-l6v11` run (2026-12-12) repeats DeepSeek's arm 1 three
+  times a repository on that bundle, built from the commit `l6v10` ran so
+  the prompt is the only change (scans and history digests byte for byte
+  as `l6v8`'s), against `l6v8`'s judged baselines. Per review, against the
+  same reviewer on the earlier bundle (lychee's four runs from `l6v8` and
+  `l6v10`; ranger's and zaproxy's two from `l6v10`):
+
+  | Repository | New bundle useful / wrong / partly | Earlier bundle | Report arm |
+  |---|---|---|---|
+  | lychee | 76.7 / 3.0 / 12.0 | 67.3 / 2.8 / 13.3 | 99.0 / 2.0 / 11.0 |
+  | ranger | 103.0 / 4.3 / 16.0 | 96.5 / 5.5 / 25.0 | 112.0 / 5.5 / 23.5 |
+  | zaproxy | 90.3 / 4.3 / 19.7 | 104.5 / 7.0 / 18.0 | 91.0 / 9.5 / 17.0 |
+  | all | 270.0 / 11.7 / 47.7 | 268.3 / 15.3 / 56.3 | 302.0 / 17.0 / 51.5 |
+
+  Wrong claims fall by a quarter and partly items by a sixth, with the
+  same number of useful items; every change is within the spread of
+  single runs (lychee's useful items ran 62 to 80 a run across both
+  bundles, zaproxy's 73 to 118). DeepSeek still does not pass: it has
+  fewer wrong claims than the report arm on ranger and zaproxy but not
+  lychee, and fewer useful items on all three (zaproxy by under one a
+  review). The gap is still volume, about 32 useful items a run.
 
 ## Qualification Corpus
 
