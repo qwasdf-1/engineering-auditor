@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use auditor_core::Finding;
 
+use crate::baseline::rekey_compatible;
 use crate::{
     match_baseline, ungroup, AuditReport, BaselineDocument, BaselineEntry, BaselineMatch,
     CarriedFinding, CarryPass, MatchSubject, COMPLEX_FUNCTION,
@@ -31,6 +32,8 @@ pub fn match_report_baseline(
             .any(|entry| entry.detector == COMPLEX_FUNCTION);
         let hint = if report.finding_grouping.is_none() && grouped_baseline {
             "; the baseline was made from a grouped report, so scan with --group-complexity"
+        } else if rekey_compatible(&baseline.identity(), &report.identity()) {
+            "; only the detector contract changed, so `auditor baseline rekey` can rebind it"
         } else {
             ""
         };

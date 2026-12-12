@@ -47,7 +47,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
         GeneratedVsSource
     )
     .with_roles(RoleApplicability::All),
-    spec!("large_file", "structural", Medium, Gating, "L2", LargeFile).full_profile_in(&["c"]),
+    spec!("large_file", "structural", Low, Gating, "L2", LargeFile).full_profile_in(&["c"]),
     #[cfg(feature = "graph-analysis")]
     spec!(
         "tooling_overlap",
@@ -95,7 +95,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "too_many_parameters",
         "structural",
-        Medium,
+        Low,
         Gating,
         "L2",
         TooManyParameters
@@ -147,7 +147,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "function_local_import",
         "structural",
-        Medium,
+        Low,
         Gating,
         "L2",
         FunctionLocalImport
@@ -413,7 +413,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "excessive_nesting_depth",
         "structural",
-        Medium,
+        Low,
         Gating,
         "L2",
         ExcessiveNestingDepth
@@ -432,7 +432,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "class_structure_metrics",
         "structural",
-        Medium,
+        Low,
         Gating,
         "L2",
         ClassStructureMetrics
@@ -602,7 +602,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "too_many_locals",
         "structural",
-        Medium,
+        Low,
         Full,
         "L2",
         TooManyLocals
@@ -610,7 +610,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "too_many_returns",
         "structural",
-        Medium,
+        Low,
         Gating,
         "L2",
         TooManyReturns
@@ -619,7 +619,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "too_many_statements",
         "structural",
-        Medium,
+        Low,
         Gating,
         "L2",
         TooManyStatements
@@ -636,7 +636,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "todo_unimplemented_in_production",
         "correctness",
-        High,
+        Low,
         Gating,
         "L1",
         TodoUnimplementedInProduction
@@ -696,7 +696,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "world_writable_file",
         "correctness",
-        Medium,
+        High,
         Full,
         "L1",
         WorldWritableFile
@@ -728,7 +728,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "request_no_cert_verify",
         "correctness",
-        Medium,
+        High,
         Full,
         "L1",
         RequestNoCertVerify
@@ -736,7 +736,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "xml_xxe_vulnerable",
         "correctness",
-        Medium,
+        High,
         Full,
         "L1",
         XmlXxeVulnerable
@@ -834,7 +834,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "exit_in_production",
         "correctness",
-        High,
+        Medium,
         Gating,
         "L1",
         ExitInProduction
@@ -933,7 +933,7 @@ pub(crate) static DETECTOR_CATALOG: &[DetectorSpec] = &[
     spec!(
         "go_log_fatal",
         "correctness",
-        High,
+        Medium,
         Gating,
         "L1",
         GoLogFatal

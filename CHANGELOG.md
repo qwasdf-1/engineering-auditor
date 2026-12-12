@@ -221,6 +221,25 @@
 
 ### Changed
 
+- Severity policy v2: high means a likely defect or security exposure,
+  medium a cost you can point to, and low style, a budget just exceeded, or a
+  finding whose weight depends on context. Changed:
+  `todo_unimplemented_in_production` high to low;
+  `exit_in_production`, `go_log_fatal`, and `network_call_without_timeout`
+  high to medium; `function_local_import` medium to low; `large_file` medium
+  to low below its strict threshold and high to medium above it; and
+  `too_many_parameters`, `too_many_locals`, `too_many_returns`,
+  `too_many_statements`, `excessive_nesting_depth`, and
+  `class_structure_metrics` medium to low, staying medium at twice their
+  budget or more. The contracts of `world_writable_file`,
+  `request_no_cert_verify`, and `xml_xxe_vulnerable` now say high, which their
+  findings already were. On lychee, ranger, and zaproxy the policy moves high
+  findings from 349 to 40. For this release only (experimental), the report
+  sets `severity_policy: "v2"` and each changed finding carries
+  `previous_severity`; the human report shows `low (was high)`. The detector
+  contract changes, so baselines need `baseline rekey`, and a refused baseline
+  now says so. `guide.md` shows how to pin the old severities.
+
 - The remediation plan's earlier answers may cut their claims to none to
   fit, where they kept one a question, and a list cut to none says so. On
   ranger and zaproxy the plan was never asked: every recommendation plus a

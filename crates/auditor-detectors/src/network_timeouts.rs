@@ -83,7 +83,7 @@ pub(crate) fn network_call_without_timeout_findings(
                             "`{}` at line {line} has no timeout; a stalled peer blocks it indefinitely",
                             site.api
                         ),
-                        Severity::High,
+                        Severity::Medium,
                         Confidence::Medium,
                         &relative,
                         Some(line),

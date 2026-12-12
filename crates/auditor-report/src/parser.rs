@@ -207,6 +207,15 @@ pub fn parse_report_for_digest(report_json: &str) -> Result<crate::AuditReport, 
                 .ok_or_else(|| "finding_grouping must be a string".to_string())
         })
         .transpose()?;
+    report.severity_policy = object
+        .get("severity_policy")
+        .map(|policy| {
+            policy
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| "severity_policy must be a string".to_string())
+        })
+        .transpose()?;
     Ok(report)
 }
 
@@ -474,6 +483,15 @@ fn parse_finding_for_digest(value: &Value) -> Result<auditor_core::Finding, Stri
             .map(parse_finding_for_digest)
             .collect::<Result<_, _>>()?,
     };
+    let previous_severity = object
+        .get("previous_severity")
+        .map(|value| {
+            value
+                .as_str()
+                .ok_or_else(|| "finding previous_severity must be a string".to_string())
+                .and_then(parse_finding_severity)
+        })
+        .transpose()?;
     Ok(Finding {
         id,
         detector,
@@ -495,6 +513,7 @@ fn parse_finding_for_digest(value: &Value) -> Result<auditor_core::Finding, Stri
             span_precision: required_string(provenance, "span_precision")?,
         },
         members,
+        previous_severity,
     })
 }
 

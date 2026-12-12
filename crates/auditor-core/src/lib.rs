@@ -293,6 +293,9 @@ pub struct Finding {
     /// The findings a grouped finding stands for, kept whole so grouping is
     /// lossless; empty on every finding a detector emits.
     pub members: Vec<Finding>,
+    /// This finding's severity under severity policy v1, when policy v2
+    /// changed it. Experimental: reported for one release only.
+    pub previous_severity: Option<Severity>,
 }
 
 impl PartialEq for Finding {
@@ -310,6 +313,7 @@ impl PartialEq for Finding {
             && self.identity == other.identity
             && self.provenance == other.provenance
             && self.members == other.members
+            && self.previous_severity == other.previous_severity
     }
 }
 
@@ -528,6 +532,7 @@ impl FindingBuilder {
             identity: self.identity,
             provenance: self.provenance,
             members: Vec::new(),
+            previous_severity: None,
         }
     }
 }

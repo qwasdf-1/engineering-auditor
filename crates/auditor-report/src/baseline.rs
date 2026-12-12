@@ -303,7 +303,7 @@ pub fn parse_baseline_document(text: &str) -> Result<BaselineDocument, String> {
 
 /// Re-keying tolerates a changed analysis contract digest (detector code or
 /// configuration changed) but not a different scan shape or ID contract.
-fn rekey_compatible(baseline: &ReportIdentity, report: &ReportIdentity) -> bool {
+pub(crate) fn rekey_compatible(baseline: &ReportIdentity, report: &ReportIdentity) -> bool {
     ReportIdentity {
         analysis_contract_digest: report.analysis_contract_digest.clone(),
         ..baseline.clone()

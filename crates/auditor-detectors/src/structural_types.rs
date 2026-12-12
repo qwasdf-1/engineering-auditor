@@ -131,7 +131,7 @@ pub(crate) fn function_local_import_findings(index: &StructureIndex) -> Vec<Find
                         function.name,
                         lines.len()
                     ),
-                    Severity::Medium,
+                    Severity::Low,
                     Confidence::High,
                     &file.path,
                     imports.first().map(|import| import.line),

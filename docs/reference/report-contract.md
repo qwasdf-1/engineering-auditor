@@ -64,6 +64,22 @@ the top-level `suppressed_findings`, one object per finding with its `id`,
 nothing was suppressed. Invalid suppressions are `invalid_suppression`
 findings.
 
+Severities follow severity policy v2. High is a likely defect or security
+exposure at the cited line, medium is a maintainability or correctness cost
+you can point to, and low is style, a budget just exceeded, or a finding
+whose weight depends on context. Budget metrics (`too_many_parameters`,
+`too_many_locals`, `too_many_returns`, `too_many_statements`,
+`excessive_nesting_depth`, `class_structure_metrics`) are low just over their
+budget and medium at twice it or more, as the tiered metrics
+(`cognitive_complexity`, `halstead_information_density`, `large_file`)
+already were. For the release that introduced v2 (experimental), a scan sets
+the top-level `severity_policy` to `v2`, and each finding whose severity v2
+changed carries `previous_severity`, the severity v1 gave it; the human
+report shows it as `low (was high)`. A severity set in `auditor.toml` is the
+user's choice, so its findings carry no `previous_severity`. A grouped
+finding's `previous_severity` is the highest of its members' previous (or
+unchanged) severities, when that differs from its own.
+
 Complexity grouping (experimental; `scan --group-complexity` or
 `[grouping] complexity = true` in `auditor.toml`) runs after suppressions and
 configuration. Every finding of `cognitive_complexity`, `function_complexity`,

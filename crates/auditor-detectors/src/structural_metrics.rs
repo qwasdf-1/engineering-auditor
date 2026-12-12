@@ -32,7 +32,7 @@ pub(crate) fn too_many_parameters_findings(index: &StructureIndex) -> Vec<Findin
                         parameters.len(),
                         crate::TOO_MANY_PARAMETERS_THRESHOLD
                     ),
-                    Severity::Medium,
+                    crate::budget_severity(parameters.len(), crate::TOO_MANY_PARAMETERS_THRESHOLD),
                     Confidence::High,
                     &file.path,
                     Some(function.line),
@@ -246,7 +246,7 @@ fn function_metric_findings(
                         rule.noun,
                         rule.threshold
                     ),
-                    Severity::Medium,
+                    crate::budget_severity(count, rule.threshold),
                     Confidence::High,
                     &file.path,
                     Some(function.line),
@@ -293,7 +293,7 @@ pub(crate) fn excessive_nesting_depth_findings(index: &StructureIndex) -> Vec<Fi
                         "Function `{}` reaches nesting depth {depth} (> {NESTING_DEPTH_THRESHOLD}).",
                         display_name(&function.name)
                     ),
-                    Severity::Medium,
+                    crate::budget_severity(depth, NESTING_DEPTH_THRESHOLD),
                     Confidence::High,
                     &file.path,
                     Some(first_line),

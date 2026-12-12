@@ -84,6 +84,10 @@
       "description": "Present when per-function complexity findings were grouped (--group-complexity): each complex_function finding carries its member findings whole.",
       "enum": ["complexity_v1"]
     },
+    "severity_policy": {
+      "description": "Experimental, for one release: the severity policy the scan applied. Findings whose severity this policy changed carry previous_severity.",
+      "enum": ["v2"]
+    },
     "evidence_graph": { "$ref": "evidence-graph.schema.json" }
   },
   "$defs": {
@@ -540,6 +544,10 @@
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/finding" }
+        },
+        "previous_severity": {
+          "description": "Experimental, for one release: this finding's severity under severity policy v1, present only when severity_policy v2 changed it.",
+          "$ref": "#/$defs/severity"
         }
       }
     }

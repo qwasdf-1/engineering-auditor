@@ -112,6 +112,7 @@ pub fn run_scan(request: ScanRequest, provider: &dyn GraphProvider) -> Result<Sc
             method.as_str(),
         );
         report.suppressed_findings = repository_analysis.suppressed;
+        report.severity_policy = Some(auditor_detectors::SEVERITY_POLICY.to_string());
         if group_complexity {
             auditor_report::group_complexity(&mut report)?;
         }

@@ -353,6 +353,15 @@ mod baselines {
     }
 
     #[test]
+    fn a_changed_detector_contract_points_to_rekey() {
+        let mut report = sample();
+        report.detectors[0].default_severity = Severity::Low;
+        report.finalize();
+        let error = match_report_baseline(&plain_baseline(), &report).unwrap_err();
+        assert!(error.contains("baseline rekey"), "{error}");
+    }
+
+    #[test]
     fn rekey_turns_member_entries_into_one_group_entry() {
         let report = grouped(sample());
         let (rekeyed, matched) = plain_baseline().rekey(&report.to_json(), true).unwrap();

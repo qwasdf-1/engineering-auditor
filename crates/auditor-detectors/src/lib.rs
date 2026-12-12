@@ -79,6 +79,7 @@ mod rust_api_rules;
 mod rust_test_modules;
 mod scan_filters;
 mod scan_indexes;
+mod severity_policy;
 mod suppressions;
 use scan_indexes::RemainingIndexUsers;
 mod eager_log;
@@ -148,6 +149,18 @@ pub use source_discovery::{
     source_role_for_path, AnalysisMethod, Language, ScopeFilter, SourceDiscoveryOptions,
     SourceFile, SourceRole, SOURCE_ROLE_VERSION,
 };
+
+/// A budget metric's severity: low just over the budget, medium at twice it
+/// or more.
+pub(crate) fn budget_severity(value: usize, budget: usize) -> Severity {
+    if value >= budget.saturating_mul(2) {
+        Severity::Medium
+    } else {
+        Severity::Low
+    }
+}
+
+pub use severity_policy::SEVERITY_POLICY;
 
 const LARGE_FILE_ADVISORY_LINES: usize = 1000;
 const LARGE_FILE_STRICT_LINES: usize = 1500;
@@ -517,10 +530,11 @@ impl<'a> ScanRun<'a> {
         {
             return Ok(None);
         }
-        finding.severity = self
-            .context
-            .config
-            .severity_for(&finding.detector, finding.severity);
+        // A configured severity is the user's choice, not a policy change.
+        match self.context.config.severity_override(&finding.detector) {
+            Some(severity) => finding.severity = severity,
+            None => finding.previous_severity = severity_policy::previous_severity(&finding),
+        }
         finding.provenance = self.finding_provenance(&finding);
         Ok(Some(finding))
     }

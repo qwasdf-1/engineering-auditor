@@ -259,11 +259,9 @@ impl AuditorConfig {
                 .is_none_or(|detector| detector.accepts(finding))
     }
 
-    pub fn severity_for(&self, id: &str, default: Severity) -> Severity {
-        self.detectors
-            .get(id)
-            .and_then(|d| d.severity)
-            .unwrap_or(default)
+    /// The severity `[detectors.<id>] severity` sets, if any.
+    pub fn severity_override(&self, id: &str) -> Option<Severity> {
+        self.detectors.get(id).and_then(|d| d.severity)
     }
 
     pub fn entropy_threshold_for(&self, id: &str, default: f64) -> f64 {
@@ -497,10 +495,7 @@ mod tests {
         let config = AuditorConfig::parse("");
         assert!(config.is_detector_enabled("large_file"));
         assert_eq!(config.threshold_for("large_file", 1000), 1000);
-        assert_eq!(
-            config.severity_for("large_file", Severity::Medium),
-            Severity::Medium
-        );
+        assert_eq!(config.severity_override("large_file"), None);
     }
 
     #[test]
@@ -518,10 +513,7 @@ mod tests {
     #[test]
     fn override_severity() {
         let config = AuditorConfig::parse("[detectors.large_file]\nseverity = \"high\"\n");
-        assert_eq!(
-            config.severity_for("large_file", Severity::Medium),
-            Severity::High
-        );
+        assert_eq!(config.severity_override("large_file"), Some(Severity::High));
     }
 
     #[test]

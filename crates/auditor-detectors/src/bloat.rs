@@ -89,9 +89,9 @@ pub(crate) fn equivalent_duplicate_detection_findings(scan: AstScan<'_, '_>) -> 
 
 fn severity_for_threshold(actual: usize, strict: usize) -> Severity {
     if actual >= strict {
-        Severity::High
-    } else {
         Severity::Medium
+    } else {
+        Severity::Low
     }
 }
 

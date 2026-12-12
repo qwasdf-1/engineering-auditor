@@ -75,6 +75,8 @@ incompatible change. `language-support.md` lists every detector-language mode.
 | Finding identity | stable | 3 (frozen by a golden-ID test; see `report-contract.md`) |
 | Detector IDs | stable | A rename or removal is a major change. New detectors are minor changes. |
 | Detector profile membership (`gating`/`full`) | stable format, changing content | Promotions and demotions are minor changes and are listed in the CHANGELOG. |
+| Detector severities | stable format, changing content | A recalibration is a minor change, listed in the CHANGELOG with the old and new severities; `[detectors.<id>] severity` pins one. |
+| Report fields `severity_policy` and `previous_severity` | experimental | Present for the one release after a recalibration; see `report-contract.md`. |
 | Standalone baseline | stable | 2 |
 | Gate result | stable | 2 |
 | SARIF output | stable | SARIF 2.1.0; `partialFingerprints.engineeringAuditor/v3` equals the finding ID. |
@@ -132,6 +134,10 @@ stable CLI.
 - **A new finding-ID version.** Run `baseline migrate --baseline <old>
   --from-report <old-report> --report <new-report>`. Review the unmatched
   entries.
+- **A new release that recalibrates severities.** The detector contract
+  changed, so a scan or gate refuses the old baseline and says so. Run
+  `baseline rekey --baseline <old> --report <new-report>`; no finding becomes
+  new.
 - **A new release with new or promoted detectors.** Run `gate` against the
   existing baseline. Review the new findings, then run `baseline create` (or
   `baseline rekey --prune-resolved`) once they are accepted.

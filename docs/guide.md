@@ -233,6 +233,27 @@ severity = critical
 threshold = 800
 ```
 
+To keep the severities reported before severity policy v2, pin them:
+
+```toml
+[detectors.todo_unimplemented_in_production]
+severity = high
+[detectors.exit_in_production]
+severity = high
+[detectors.go_log_fatal]
+severity = high
+[detectors.network_call_without_timeout]
+severity = high
+[detectors.function_local_import]
+severity = medium
+```
+
+The budget metrics (`too_many_parameters`, `too_many_locals`,
+`too_many_returns`, `too_many_statements`, `excessive_nesting_depth`,
+`class_structure_metrics`) were medium at any size. Pinning them to `medium`
+restores that. `large_file` was medium below its strict threshold and high
+above it, and one key can't restore both tiers.
+
 The stable keys are `enabled`, `threshold`, `severity`, `entropy_threshold`,
 `min_length`, `max_length`, `ratio_threshold`, and `min_count`; which ones a
 detector reads is documented in its layer reference under

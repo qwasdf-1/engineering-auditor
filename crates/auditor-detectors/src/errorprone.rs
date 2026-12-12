@@ -334,7 +334,7 @@ pub(crate) fn exit_in_production_findings(
                     "correctness",
                     "Process exit call in production code",
                     format!("Exit call at line {line}"),
-                    Severity::High,
+                    Severity::Medium,
                     Confidence::High,
                     &relative,
                     Some(line),

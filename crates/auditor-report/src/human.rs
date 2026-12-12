@@ -283,7 +283,10 @@ type Attribute = (&'static str, fn(&Finding) -> String);
 const ATTRIBUTES: [Attribute; 11] = [
     ("Title", |finding| finding.title.clone()),
     ("Category", |finding| finding.category.clone()),
-    ("Severity", |finding| finding.severity.as_str().to_string()),
+    ("Severity", |finding| match finding.previous_severity {
+        Some(previous) => format!("{} (was {})", finding.severity.as_str(), previous.as_str()),
+        None => finding.severity.as_str().to_string(),
+    }),
     ("Confidence", |finding| {
         finding.confidence.as_str().to_string()
     }),

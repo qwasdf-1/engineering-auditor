@@ -63,7 +63,7 @@ pub(super) static FAMILY_CATALOG: &[DetectorSpec] = &[
     spec!(
         "network_call_without_timeout",
         "systems_economics",
-        High,
+        Medium,
         Full,
         "L4",
         NetworkCallWithoutTimeout

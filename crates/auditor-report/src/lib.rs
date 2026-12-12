@@ -312,6 +312,9 @@ pub struct AuditReport {
     /// `Some(COMPLEXITY_GROUPING)` when per-function complexity findings were
     /// grouped into `complex_function` findings.
     pub finding_grouping: Option<String>,
+    /// The severity policy the detectors applied (`"v2"`), set by a scan.
+    /// Experimental, with `previous_severity`: reported for one release.
+    pub severity_policy: Option<String>,
 }
 
 impl AuditReport {
@@ -340,6 +343,7 @@ impl AuditReport {
             baseline: BaselineDiff::none(),
             findings: Vec::new(),
             finding_grouping: None,
+            severity_policy: None,
             suppressed_findings: Vec::new(),
             evidence_graph: EvidenceGraph::new(),
         }

@@ -49,22 +49,17 @@ pub(crate) fn class_structure_metrics_findings(index: &StructureIndex) -> Vec<Fi
             .get(&(*file_index, *symbol_index))
             .copied()
             .unwrap_or_default();
-        // A method-less leaf deep in a hierarchy (an exception taxonomy) adds
-        // no behaviour, so its depth alone is not a design smell; a base built
-        // for extension has many children by design.
-        if wmc <= CLASS_WMC_THRESHOLD
-            && cbo <= CLASS_CBO_THRESHOLD
-            && (dit <= CLASS_DIT_THRESHOLD || wmc == 0)
-            && (noc <= CLASS_NOC_THRESHOLD || is_extension_point(class))
-        {
+        let Some(severity) = class_severity(wmc, cbo, dit, noc, is_extension_point(class)) else {
             continue;
-        }
+        };
         let message = format!(
             "Class `{}` exceeds a CK/WMC budget (WMC={wmc}, CBO={cbo}, DIT={dit}, NOC={noc}).",
             class.name
         );
+        let mut finding = structural_finding(&CLASS_STRUCTURE, message, file, class.line);
+        finding.severity = severity;
         findings.push(
-            structural_finding(&CLASS_STRUCTURE, message, file, class.line)
+            finding
                 .with_evidence("class", class.name.clone())
                 .with_evidence("wmc", wmc)
                 .with_evidence("cbo", cbo)
@@ -73,6 +68,31 @@ pub(crate) fn class_structure_metrics_findings(index: &StructureIndex) -> Vec<Fi
         );
     }
     findings
+}
+
+/// The class's severity, or `None` when it is within every budget: medium
+/// when a metric reaches twice its budget. A method-less leaf deep in a
+/// hierarchy (an exception taxonomy) adds no behaviour, so its depth alone is
+/// not a design smell; a base built for extension has many children by
+/// design.
+fn class_severity(
+    wmc: usize,
+    cbo: usize,
+    dit: usize,
+    noc: usize,
+    extension_point: bool,
+) -> Option<Severity> {
+    let measured = [
+        (wmc, CLASS_WMC_THRESHOLD),
+        (cbo, CLASS_CBO_THRESHOLD),
+        (if wmc == 0 { 0 } else { dit }, CLASS_DIT_THRESHOLD),
+        (if extension_point { 0 } else { noc }, CLASS_NOC_THRESHOLD),
+    ];
+    measured
+        .iter()
+        .filter(|(value, budget)| value > budget)
+        .map(|(value, budget)| crate::budget_severity(*value, *budget))
+        .max()
 }
 
 /// A class declared for subclassing: abstract (`abstract class`, an `ABC`

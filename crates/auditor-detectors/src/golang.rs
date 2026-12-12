@@ -31,7 +31,7 @@ pub(crate) fn go_log_fatal_findings(
                         "correctness",
                         "log.Fatal call in Go production code",
                         format!("Go source calls log.Fatal at line {}", line_number + 1),
-                        Severity::High,
+                        Severity::Medium,
                         Confidence::High,
                         &rel,
                         Some(line_number + 1),

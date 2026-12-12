@@ -172,6 +172,12 @@ fn grouped_finding(mut members: Vec<Finding>) -> Finding {
         builder = builder.identity(IDENTITY_ORDINAL_KEY, ordinal);
     }
     let mut grouped = builder.build();
+    // What the group's severity was before any member's was recalibrated.
+    grouped.previous_severity = members
+        .iter()
+        .map(|member| member.previous_severity.unwrap_or(member.severity))
+        .max()
+        .filter(|previous| *previous != grouped.severity);
     grouped.members = members;
     grouped
 }

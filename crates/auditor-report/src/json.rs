@@ -65,6 +65,9 @@ fn report_value(report: &AuditReport) -> Value {
             "role": role,
         })).collect::<Vec<_>>(),
     });
+    if let Some(policy) = &report.severity_policy {
+        value["severity_policy"] = json!(policy);
+    }
     // Present only on a grouped report, so other reports are unchanged.
     if let Some(grouping) = &report.finding_grouping {
         value["finding_grouping"] = json!(grouping);
@@ -280,6 +283,9 @@ fn finding_value(finding: &Finding) -> Value {
             .map(finding_value)
             .collect::<Vec<_>>()
             .into();
+    }
+    if let Some(previous) = finding.previous_severity {
+        value["previous_severity"] = json!(previous.as_str());
     }
     value
 }

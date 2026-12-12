@@ -54,7 +54,7 @@ pub(crate) fn todo_unimplemented_in_production_findings(scan: AstScan<'_, '_>) -
                         "correctness",
                         "TODO in production code",
                         format!("Non-test source contains TODO at line {line}"),
-                        Severity::High,
+                        Severity::Low,
                         Confidence::Medium,
                         &relative,
                         Some(line),
