@@ -192,6 +192,12 @@ runs a repository, as Opus labelled them blind under rubric 2:
 | | ranger | 145 / 3 / 17 | 144 / 16 / 28 | 236 / 41 / 78 |
 | | zaproxy | 184 / 9 / 18 | 179 / 8 / 22 | 183 / 32 / 57 |
 | | all | 470 / 12 | 410 / 40 | 538 / 85 |
+| `deepseek-plan-l6v10` | ranger | 193 / 11 / 50 | 224 / 11 / 47 | 178 / 10 / 54 |
+| | zaproxy | 209 / 14 / 36 | 182 / 19 / 34 | 175 / 19 / 58 |
+| | all, with lychee from `l6v8` | 542 / 29 | 604 / 34 | 482 / 41 |
+| `ember-plan-l6v10` | ranger | 188 / 4 / 15 | 144 / 16 / 28 | 236 / 41 / 78 |
+| | zaproxy | 190 / 4 / 29 | 179 / 8 / 22 | 183 / 32 / 57 |
+| | all, with lychee from `l6v9` | 519 / 8 | 410 / 40 | 538 / 85 |
 
 - DeepSeek V4.1 Flash (2026-12-08): lychee's arm 1 ran on OpenCode and
   the rest on Vibe ([above](#when-layer-6-is-done)). Arm 1 and arm 2 saw
@@ -215,6 +221,16 @@ runs a repository, as Opus labelled them blind under rubric 2:
   (four reviews each): its message needed 25 to 33 KB at its smallest
   against a 24 KiB budget. The report arm's plans on those repositories
   gave 47 useful DeepSeek items that EA's reviews had no question for.
+- The `plan-l6v10` runs (2026-12-11) repeat arm 1 on ranger and zaproxy
+  with the plan's earlier answers allowed to cut their claims to none, so
+  the plan fits and is asked; arms 2 and 3 are the earlier runs' sheets and
+  labels (`--baselines-from`). Lychee's plan already fit, so its arm 1 runs
+  stand. Ember now beats the report arm on every repository: more useful
+  items and fewer wrong claims (zaproxy 4 to 8, where it had 9 to 8).
+  DeepSeek beats it on zaproxy, but on ranger it has 31 fewer useful items
+  with the same 11 wrong claims, and on lychee 58 fewer useful items with
+  the same 4 wrong claims: not passed on the floor model the operator
+  named first.
 
 ## Qualification Corpus
 
