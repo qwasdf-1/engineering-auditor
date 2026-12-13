@@ -7,7 +7,7 @@ from unittest import mock
 
 from tooling.review_eval.baseline_arms import SubjectNames
 from tooling.review_eval.blind_review import (
-    items_of, reviews, summarize, use_baselines_from, useful)
+    items_of, judged, reviews, summarize, use_baselines_from, useful)
 from tooling.review_eval.blind_render import Citations, render_ea, sheet
 
 MAP = {
@@ -178,6 +178,15 @@ class BlindReviewTest(unittest.TestCase):
                                  ("review-2", {"stopped": "budget"}), ("review-x", {})):
                 (source / f"{name}.json").write_text(json.dumps(record))
             self.assertEqual([run for _, run, _ in reviews("l", "r")], [1, 3, 10])
+
+    def test_a_sheet_counts_as_judged_only_once_its_items_parsed(self):
+        with tempfile.TemporaryDirectory() as root:
+            labels = Path(root, "A.json")
+            self.assertFalse(judged(labels))
+            labels.write_text(json.dumps({"items": None}))
+            self.assertFalse(judged(labels))
+            labels.write_text(json.dumps({"items": []}))
+            self.assertTrue(judged(labels))
 
 
 if __name__ == "__main__":

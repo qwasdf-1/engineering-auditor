@@ -251,7 +251,7 @@ def replayed_numbers(label: str, baselines: str, repository: str):
             if (question["kind"], tuple(question["subject_ids"])) in wanted}
 
 
-def judged(label: str, repository: str, letter: str) -> dict:
+def sheet_labels(label: str, repository: str, letter: str) -> dict:
     """The judge's labels for one sheet, or {} before it is judged."""
     labels = blind_root(label) / "labels" / repository / f"{letter}.json"
     return json.loads(labels.read_text()) if labels.exists() else {}
@@ -269,7 +269,7 @@ def summarize(label: str, repositories: list) -> dict:
         for letter, entry in key.items():
             if source != label and entry["arm"] == "ea":
                 continue
-            judgment = judged(source, repository, letter)
+            judgment = sheet_labels(source, repository, letter)
             items = judgment.get("items")
             if items is not None and kept is not None:
                 items = [item for item in items if item.get("question") in kept]
