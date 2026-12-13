@@ -236,6 +236,27 @@ def cost(arm: str, record: dict) -> dict:
             "compactions": summed["compactions"]}
 
 
+def replayed_numbers(label: str, baselines: str, repository: str):
+    """When `label`'s arm 1 replays some questions (`review run --replay-from`),
+    the numbers those questions have in `baselines`' sheets; otherwise None."""
+    def asked(name):
+        path = cache_root() / "review-inputs" / name / repository / "review-1.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+    replay = asked(label)
+    if not replay.get("replay"):
+        return None
+    wanted = {(question["kind"], tuple(question["subject_ids"]))
+              for question in replay["questions"]}
+    return {number for number, question in enumerate(asked(baselines)["questions"], 1)
+            if (question["kind"], tuple(question["subject_ids"])) in wanted}
+
+
+def judged(label: str, repository: str, letter: str) -> dict:
+    """The judge's labels for one sheet, or {} before it is judged."""
+    labels = blind_root(label) / "labels" / repository / f"{letter}.json"
+    return json.loads(labels.read_text()) if labels.exists() else {}
+
+
 def summarize(label: str, repositories: list) -> dict:
     arms, rubrics = {}, set()
     baselines = baselines_label(label)
@@ -243,12 +264,15 @@ def summarize(label: str, repositories: list) -> dict:
     for repository, source in ((repository, source) for repository in repositories
                                for source in sources):
         key = json.loads((blind_root(source) / "keys" / f"{repository}.json").read_text())
+        # A replay's baselines count only the questions it asks again.
+        kept = replayed_numbers(label, source, repository) if source != label else None
         for letter, entry in key.items():
             if source != label and entry["arm"] == "ea":
                 continue
-            labels = blind_root(source) / "labels" / repository / f"{letter}.json"
-            judgment = json.loads(labels.read_text()) if labels.exists() else {}
+            judgment = judged(source, repository, letter)
             items = judgment.get("items")
+            if items is not None and kept is not None:
+                items = [item for item in items if item.get("question") in kept]
             if items is not None:
                 rubrics.add(judgment.get("rubric", 1))
             record = json.loads(Path(entry["record"]).read_text(encoding="utf-8"))

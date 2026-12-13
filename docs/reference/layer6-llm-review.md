@@ -42,7 +42,7 @@ how to verify it. "Unknown" is a valid answer.
 | Command | What it does |
 |---|---|
 | `review history` | Writes a history digest of `HEAD`'s first-parent line over `--window-days`: per-file commits, growth, and co-change partners. |
-| `review run --experimental-reviewer` | Runs the review. Needs `--report` (report v5 with a complete repository map), `--routes` or `--agent-route` ([agent route](./layer6-providers.md#agent-route)), `--repo-root` with the scanned source, and consent; takes `--history`, `--brief`, `--check-patches` with `--max-patch-checks` (default 8), `--transcript`, `--output`, and `--resume`. |
+| `review run --experimental-reviewer` | Runs the review. Needs `--report` (report v5 with a complete repository map), `--routes` or `--agent-route` ([agent route](./layer6-providers.md#agent-route)), `--repo-root` with the scanned source, and consent; takes `--history`, `--brief`, `--check-patches` with `--max-patch-checks` (default 8), `--transcript`, `--output`, `--resume`, and `--replay-from` with `--only` ([replay](#replay)). |
 | `review check-patch` | Judges one patch against a report (see [Patch Checks](#patch-checks)). |
 | `review qualify`, `review rubric` | Check recorded reviews offline and write the usefulness sheet ([Layer 6 evaluation](./layer6-evaluation.md)). |
 | `review provider discover`, `review transcript` | List a route's models and render a transcript ([providers](./layer6-providers.md)). |
@@ -233,6 +233,23 @@ a run interrupted after its per-question checkpoint, resumes with
 `review run --resume`, keeping the questions answered before the stop and
 the retrieval it spent.
 
+### Replay
+
+`review run --replay-from <review.json> --only <kind>` (repeatable) asks
+the questions of those kinds of a finished review again, and no others, to
+measure a prompt or template change on the questions it is meant to move.
+The replay must read the same report, map, and history with the same
+routes, brief, and patch-check limit, and its questions of those kinds must
+have the same subjects as the replayed review's; only the templates and
+prompts may differ. Every question keeps its place in the review, so each
+asked question gets the budget share a full run gives it. Only the
+hotspot, shared root cause, and architecture questions replay: the defect
+search and the plan are built from earlier answers, whose IDs bind the
+templates they were asked with. The record names the replayed review by
+digest with its templates, prompts, and kinds (`replay`), a stopped replay
+resumes with `--resume` and the same replay arguments, and `review qualify`
+refuses a replay.
+
 ## Trust
 
 The core instruction tells the model that the pack, brief, question, and
@@ -248,7 +265,8 @@ inputs by digest (one source digest over the report, map, and history; the
 templates, prompts, routes, and brief) and holds the orientation pack, each
 question with its answer and checks or the reason it has none, the patch
 checks, every retrieval and provider call, what the review spent, why it
-stopped and whether it resumed, and the alias table. `review qualify` checks a record without a provider, from the
+stopped and whether it resumed, what it replays if it is a replay, and the
+alias table. `review qualify` checks a record without a provider, from the
 report, map, and history and a checkout of the scanned commit.
 
 ## Removed

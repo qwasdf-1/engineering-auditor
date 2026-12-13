@@ -15,6 +15,9 @@
 //! interrupted after a checkpoint) can be resumed: the questions answered
 //! before the stop are kept, with the calls, spend, retrieval, aliases,
 //! and patch checks, and the rest are asked again.
+//!
+//! A replay ([`replay`]) asks only some questions of a finished review
+//! again, with the budget shares a full run gives them.
 
 mod adopt;
 mod agent;
@@ -28,6 +31,7 @@ mod direct;
 mod import_facts;
 mod progress;
 mod record;
+mod replay;
 mod revision;
 mod route;
 mod session;
@@ -61,6 +65,7 @@ pub use record::{
     canonical_digest, CheckRequester, EngineeringReview, PatchCheckRecord, ProjectionSummary,
     QuestionRecord, QuestionStatus, ReviewCall, Spend, ENGINEERING_REVIEW_SCHEMA_VERSION,
 };
+pub use replay::{Replay, ReplayRecord};
 pub use route::ReviewRoute;
 use route::Route;
 use session::QuestionSession;
@@ -89,6 +94,8 @@ pub struct ReviewSetup<'a> {
     pub max_patch_checks: usize,
     /// A stopped review of the same inputs and configuration to continue.
     pub resume: Option<&'a EngineeringReview>,
+    /// A finished review to ask some questions of again, and no others.
+    pub replay: Option<&'a Replay<'a>>,
     /// Gets the review so far after each question, marked stopped, so an
     /// interrupted run leaves a record it can be resumed from.
     pub checkpoint: Option<&'a dyn Fn(&EngineeringReview)>,
@@ -113,6 +120,7 @@ impl Header {
                 truncated: pack.truncated,
             },
             resumed: 0,
+            replay: setup.replay.map(Replay::record),
         }
     }
 }
@@ -138,7 +146,7 @@ pub fn run_engineering_review(
 ) -> Result<EngineeringReview, String> {
     let mut caller = Route::new(&setup)?;
     let pack = view.orientation_pack(setup.brief)?;
-    let mut questions = Questions::new(view, setup.templates)?;
+    let mut questions = Questions::new(view, setup.templates, setup.replay)?;
     let mut host = RetrievalHost::new(
         view,
         setup.repo_root,
@@ -147,6 +155,9 @@ pub fn run_engineering_review(
     let opening = opening(&pack.markdown, setup.brief, view)?;
     let mut review = Review::new(&setup, &opening, &pack);
     let header = Header::new(view, &setup, &pack);
+    if let Some(replay) = setup.replay {
+        replay.check(&header, setup.max_patch_checks, &questions.list)?;
+    }
     let (header, kept) = match setup.resume {
         Some(prior) => {
             let kept = review.resume(prior, &header, &mut questions, &mut caller, &mut host)?;
@@ -155,11 +166,10 @@ pub fn run_engineering_review(
         }
         None => (header, 0),
     };
-    for asked in kept.. {
-        questions.reach(asked, &review.answers)?;
-        let Some(question) = questions.list.get(asked) else {
-            break;
-        };
+    let mut next = kept;
+    while let Some(asked) = questions.next_asked(next, &review.answers)? {
+        next = asked + 1;
+        let question = &questions.list[asked];
         let total = questions.list.len();
         caller.progress().question_started(
             (asked + 1, total),
@@ -170,12 +180,7 @@ pub fn run_engineering_review(
         caller.hold_for_closing(questions.closing_after(asked));
         review.ask(question, &mut caller, &mut host);
         if let Some(checkpoint) = setup.checkpoint.filter(|_| asked + 1 < total) {
-            let interrupted = format!(
-                "the run was interrupted after question {} of {total}",
-                asked + 1
-            );
-            let stopped = review.stopped.clone().unwrap_or(interrupted);
-            checkpoint(&review.record(&header, &caller, &host, Some(stopped)));
+            checkpoint(&review.checkpoint(&header, &caller, &host, (asked + 1, total)));
         }
     }
     let stopped = review.stopped.clone();
@@ -190,19 +195,43 @@ struct Questions<'v, 't> {
     templates: &'t QuestionTemplateBundle,
     list: Vec<Question>,
     rebuilt: bool,
+    /// In a replay, the questions it asks; the rest keep their places, so
+    /// budget shares are a full run's.
+    replay: Option<&'t Replay<'t>>,
 }
 
 impl<'v, 't> Questions<'v, 't> {
     fn new(
         view: &'v RepositoryView<'v>,
         templates: &'t QuestionTemplateBundle,
+        replay: Option<&'t Replay<'t>>,
     ) -> Result<Self, String> {
         Ok(Self {
             view,
             templates,
             list: view.questions(templates, &[])?,
             rebuilt: false,
+            replay,
         })
+    }
+
+    /// The place of the next question the review asks from `index` on (a
+    /// replay passes over the rest), reaching each place on the way.
+    fn next_asked(
+        &mut self,
+        mut index: usize,
+        answers: &[(QuestionKind, QuestionAnswer)],
+    ) -> Result<Option<usize>, String> {
+        loop {
+            self.reach(index, answers)?;
+            match self.list.get(index) {
+                None => return Ok(None),
+                Some(question) if self.replay.is_none_or(|replay| replay.asks(question)) => {
+                    return Ok(Some(index))
+                }
+                Some(_) => index += 1,
+            }
+        }
     }
 
     /// Before asking question `index`: at the first closing question,
@@ -254,6 +283,7 @@ struct Header {
     brief_digest: Option<String>,
     orientation: ProjectionSummary,
     resumed: u32,
+    replay: Option<ReplayRecord>,
 }
 
 /// What the review's questions share: what they open with, the evidence
@@ -330,13 +360,29 @@ impl Review<'_> {
             spend,
             stopped,
             resumed: header.resumed,
+            replay: header.replay.clone(),
             id_aliases: self.aliases.table().clone(),
         }
     }
 
+    /// The record after question `asked` of `total`, marked stopped so the
+    /// run can resume from it if it ends there.
+    fn checkpoint(
+        &self,
+        header: &Header,
+        caller: &Route<'_>,
+        host: &RetrievalHost<'_, '_>,
+        (asked, total): (usize, usize),
+    ) -> EngineeringReview {
+        let stopped = self.stopped.clone().unwrap_or_else(|| {
+            format!("the run was interrupted after question {asked} of {total}")
+        });
+        self.record(header, caller, host, Some(stopped))
+    }
+
     /// Takes over a stopped review: keeps its questions up to the one it
     /// stopped on (all of them if it was interrupted between questions)
-    /// and the state they left; how many questions it kept.
+    /// and the state they left; the place of the first question not kept.
     fn resume(
         &mut self,
         prior: &EngineeringReview,
@@ -368,6 +414,7 @@ impl Review<'_> {
                 "patch-check limit",
                 prior.max_patch_checks == self.checks.limit(),
             ),
+            ("replay", prior.replay == header.replay),
         ];
         if let Some((what, _)) = same.iter().find(|(_, same)| !same) {
             return Err(format!(
@@ -379,13 +426,16 @@ impl Review<'_> {
             .iter()
             .take_while(|record| record.reason.as_ref() != Some(stopped))
             .collect::<Vec<_>>();
-        for (index, record) in kept.iter().enumerate() {
-            questions.reach(index, &self.answers)?;
-            let Some(question) = questions.list.get(index) else {
+        // A replay's record holds only the questions it asks.
+        let mut place = 0;
+        for record in &kept {
+            let Some(index) = questions.next_asked(place, &self.answers)? else {
                 return Err(
                     "the review to resume asked more questions than this review has".to_string(),
                 );
             };
+            place = index + 1;
+            let question = &questions.list[index];
             if record.question_id != question.question_id {
                 return Err(format!(
                     "the review to resume asked {} where this review asks {}",
@@ -413,7 +463,7 @@ impl Review<'_> {
         self.known
             .extend(host.issued_evidence_ids().iter().cloned());
         caller.resume(prior);
-        Ok(kept.len())
+        Ok(place)
     }
 
     fn ask(

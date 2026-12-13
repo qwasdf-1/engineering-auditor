@@ -85,7 +85,7 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual([entry["id"] for entry in summary["repositories"]], ["demo"])
 
     def test_each_review_run_gets_its_number(self):
-        command = f"{sys.executable} -c \"import sys; open(sys.argv[1],'w').write('{{{{}}}}')\" {{out}}/review-{{run}}.json"
+        command = f"{sys.executable} -c \"import sys; open(sys.argv[1],'w').write('{{{{}}}}')\" {{out}}/review-{{run}}.json {{id}}"
         settings = review_inputs.Settings(self.auditor, 150, command, 2)
         self.assertEqual(review_inputs.prepare([self.repository], settings, "runs", 1), 0)
         out = self.cache / "review-inputs" / "runs" / "demo"

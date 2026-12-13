@@ -46,6 +46,14 @@ fn kept_review_commands_still_validate_their_arguments() {
     ]))
     .expect_err("review run requires routes");
     assert!(run.contains("review run requires --routes"));
+    let replay = |extra: &[&str]| {
+        let mut args = strings(&["run", "--experimental-reviewer", "--report", "audit.json"]);
+        args.extend(strings(extra));
+        super::review_command::run_review(&args).expect_err("a replay needs both flags")
+    };
+    assert!(replay(&["--only", "hotspot_assessment"]).contains("go together"));
+    assert!(replay(&["--replay-from", "review.json"]).contains("go together"));
+    assert!(replay(&["--only", "hotspots"]).contains("takes a question kind"));
 }
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -266,6 +274,7 @@ fn review_qualify_fails_an_unanswered_run_offline_and_rubric_lists_no_items() {
             checker: None,
             max_patch_checks: 0,
             resume: None,
+            replay: None,
             checkpoint: None,
             progress: None,
         },

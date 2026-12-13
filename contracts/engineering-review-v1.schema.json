@@ -52,6 +52,22 @@
     },
     "stopped": { "type": ["string", "null"], "description": "Why the review stopped before its last question; a stopped review can be resumed. A checkpoint written while the review runs says the run was interrupted." },
     "resumed": { "type": "integer", "minimum": 1, "description": "Times the review was resumed after it stopped; absent when it never was. A resume keeps the questions answered before the stop, with the calls, spend, retrieval, aliases, and patch checks, and asks the rest again." },
+    "replay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["review_digest", "template_bundle_digest", "prompt_bundle_id", "kinds"],
+      "description": "Present when the review is a replay (`review run --replay-from`): it asks only the questions of these kinds of the replayed review again, on the same subjects with a full run's budget shares. A replay is not qualification evidence.",
+      "properties": {
+        "review_digest": { "type": "string", "description": "The replayed review's canonical digest." },
+        "template_bundle_digest": { "type": "string", "description": "The templates the replayed review was asked with." },
+        "prompt_bundle_id": { "type": "string", "pattern": "^review-prompt-bundle:" },
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["hotspot_assessment", "shared_root_cause", "architecture_review"] }
+        }
+      }
+    },
     "id_aliases": {
       "type": "object",
       "additionalProperties": { "type": "string" },

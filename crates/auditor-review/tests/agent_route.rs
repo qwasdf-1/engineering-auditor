@@ -231,6 +231,7 @@ fn checked_review(
             checker,
             max_patch_checks: DEFAULT_PATCH_CHECKS,
             resume: None,
+            replay: None,
             checkpoint: Some(&observe),
             progress: None,
         },

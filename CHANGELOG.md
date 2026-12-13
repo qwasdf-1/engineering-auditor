@@ -4,6 +4,16 @@
 
 ### Added
 
+- `review run --replay-from <review.json> --only <kind>` (experimental,
+  repeatable `--only`) asks the hotspot, shared root cause, or architecture
+  questions of a finished review again, and no others, on the same subjects
+  with a full run's budget shares, so a prompt or template change is
+  measured on the questions it is meant to move in a fraction of a review.
+  Only templates and prompts may differ from the replayed review; the
+  record names it (`replay`), a stopped replay resumes, and `review
+  qualify` refuses a replay. `review_inputs.py` commands take `{id}`, and a
+  blind summary of a replay counts the baselines' items on its questions
+  alone.
 - Complexity grouping (experimental, opt-in): `scan --group-complexity` (also
   `gate` and `review check-patch`), or `[grouping] complexity = true` in
   `auditor.toml`, reports one `complex_function` finding per function for its

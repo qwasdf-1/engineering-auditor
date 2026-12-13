@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::replay::ReplayRecord;
 use crate::{
     ContentDigest, ProviderFailureClass, QuestionAnswer, QuestionKind, RetrievalRecord,
     RouteTarget, StableId, Usage,
@@ -41,6 +42,10 @@ pub struct EngineeringReview {
     /// the questions answered before the stop and asks the rest again.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub resumed: u32,
+    /// The review this one replays some questions of, if it is a replay
+    /// (`--replay-from`): it asks only those questions again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay: Option<ReplayRecord>,
     /// The short names the conversation used for hash IDs, alias to ID,
     /// so the transcript reads back against the record.
     pub id_aliases: BTreeMap<String, String>,

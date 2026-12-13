@@ -286,6 +286,10 @@ fn binding_failures(
             "the review read another report, map, or history digest",
         ),
         (
+            review.replay.is_none(),
+            "the review replays only some questions of another",
+        ),
+        (
             review.template_bundle_digest == inputs.templates.digest().as_str(),
             "the review used other question templates",
         ),

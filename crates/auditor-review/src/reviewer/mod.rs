@@ -23,8 +23,8 @@ pub use driver::{
     canonical_digest, run_engineering_review, AgentBudget, AgentEvents, AgentLaunch, AgentProvider,
     AgentRoute, AgentRuntime, AgentRuntimeKind, AgentSession, CheckRequester, ClaudeCodeRuntime,
     EngineeringReview, OpencodeRuntime, PatchCheckRecord, ProjectionSummary, QuestionRecord,
-    QuestionStatus, RecommendationChecker, ReviewCall, ReviewRoute, ReviewSetup, Spend,
-    VibeRuntime, AGENT_ROUTE_SCHEMA_VERSION, DEFAULT_PATCH_CHECKS,
+    QuestionStatus, RecommendationChecker, Replay, ReplayRecord, ReviewCall, ReviewRoute,
+    ReviewSetup, Spend, VibeRuntime, AGENT_ROUTE_SCHEMA_VERSION, DEFAULT_PATCH_CHECKS,
     ENGINEERING_REVIEW_SCHEMA_VERSION, VIBE_LOGIN,
 };
 pub use orientation::{OrientationPack, MINIMUM_ORIENTATION_BYTES, TARGET_ORIENTATION_BYTES};

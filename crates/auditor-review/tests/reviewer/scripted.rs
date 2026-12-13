@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use auditor_review::{
     run_engineering_review, EngineeringReview, HostedConsent, ProviderConfig, ProviderProtocol,
-    Question, QuestionKind, QuestionStatus, QuestionTemplateBundle, RecommendationChecker,
+    Question, QuestionKind, QuestionStatus, QuestionTemplateBundle, RecommendationChecker, Replay,
     ReviewBrief, ReviewPromptBundleV2, ReviewRoutesV2, ReviewSetup, RouteBudget, RouteTarget,
     TranscriptRecorder, Transport, TransportRequest, TransportResponse, V2ProviderChain,
     DEFAULT_PATCH_CHECKS, REVIEW_ROUTES_V2_SCHEMA_VERSION,
@@ -602,7 +602,16 @@ pub fn logged_run(
 ) -> (Run, Vec<String>) {
     let lines = Mutex::new(Vec::new());
     let progress = |line: &str| lines.lock().unwrap().push(line.to_string());
-    let run = traced_run(fixture, routes, script, None, None, None, Some(&progress)).unwrap();
+    let run = traced_run(
+        fixture,
+        routes,
+        script,
+        None,
+        Continuing::default(),
+        None,
+        Some(&progress),
+    )
+    .unwrap();
     (run, lines.into_inner().unwrap())
 }
 
@@ -616,7 +625,38 @@ pub fn resumable_run(
     resume: Option<&EngineeringReview>,
     checkpoint: Option<&dyn Fn(&EngineeringReview)>,
 ) -> Result<Run, String> {
-    traced_run(fixture, routes, script, checker, resume, checkpoint, None)
+    let continuing = Continuing {
+        resume,
+        replay: None,
+    };
+    traced_run(
+        fixture, routes, script, checker, continuing, checkpoint, None,
+    )
+}
+
+/// A replay of some questions of `replay.review`, which may resume a
+/// stopped replay.
+pub fn replayed_run(
+    fixture: &Fixture,
+    routes: &ReviewRoutesV2,
+    script: Script,
+    replay: &Replay<'_>,
+    resume: Option<&EngineeringReview>,
+    checkpoint: Option<&dyn Fn(&EngineeringReview)>,
+) -> Result<Run, String> {
+    let continuing = Continuing {
+        resume,
+        replay: Some(replay),
+    };
+    traced_run(fixture, routes, script, None, continuing, checkpoint, None)
+}
+
+/// What a run continues from: a stopped review to resume, a finished one to
+/// replay questions of, or both (a stopped replay).
+#[derive(Default)]
+struct Continuing<'a> {
+    resume: Option<&'a EngineeringReview>,
+    replay: Option<&'a Replay<'a>>,
 }
 
 fn traced_run(
@@ -624,7 +664,7 @@ fn traced_run(
     routes: &ReviewRoutesV2,
     script: Script,
     checker: Option<&dyn RecommendationChecker>,
-    resume: Option<&EngineeringReview>,
+    Continuing { resume, replay }: Continuing<'_>,
     checkpoint: Option<&dyn Fn(&EngineeringReview)>,
     progress: Option<&dyn Fn(&str)>,
 ) -> Result<Run, String> {
@@ -659,6 +699,7 @@ fn traced_run(
             checker,
             max_patch_checks: DEFAULT_PATCH_CHECKS,
             resume,
+            replay,
             checkpoint: Some(&observe),
             progress,
         },

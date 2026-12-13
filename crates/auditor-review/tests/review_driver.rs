@@ -1168,6 +1168,7 @@ fn no_request_leaves_without_hosted_consent() {
             checker: None,
             max_patch_checks: DEFAULT_PATCH_CHECKS,
             resume: None,
+            replay: None,
             checkpoint: None,
             progress: None,
         },

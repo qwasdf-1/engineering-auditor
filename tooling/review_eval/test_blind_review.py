@@ -142,6 +142,33 @@ class BlindReviewTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 use_baselines_from("new", "old", ["r"])
 
+    def test_a_replay_is_scored_against_the_baselines_on_its_questions_alone(self):
+        item = {"correct": True, "specific": True, "actionable": True, "novelty": "adds_detail"}
+        hotspot = {"kind": "hotspot_assessment", "subject_ids": ["file:a"]}
+        cause = {"kind": "shared_root_cause", "subject_ids": ["symbol:s"]}
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(
+                os.environ, {"EA_ECOSYSTEM_CACHE": root}):
+            def put(path, value):
+                path = Path(root, path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(value))
+                return str(path)
+
+            old = put("review-inputs/old/r/review-1.json", {"questions": [hotspot, cause]})
+            new = put("review-inputs/new/r/review-1.json",
+                      {"questions": [hotspot], "replay": {"kinds": ["hotspot_assessment"]}})
+            put("review-baselines/new/blind/baselines.json", {"from": "old"})
+            put("review-baselines/new/blind/keys/r.json",
+                {"A": {"arm": "ea", "run": 1, "record": new}})
+            put("review-baselines/new/blind/labels/r/A.json", {"items": [{**item, "question": 1}]})
+            put("review-baselines/old/blind/keys/r.json",
+                {"B": {"arm": "report", "run": 1, "record": old}})
+            put("review-baselines/old/blind/labels/r/B.json", {"items": [
+                {**item, "question": 1}, {**item, "question": 2}, {**item, "question": 2}]})
+            with mock.patch("tooling.review_eval.blind_review.cost", return_value={}):
+                arms = summarize("new", ["r"])
+            self.assertEqual((arms["ea"]["items"], arms["report"]["items"]), (1, 1))
+
     def test_every_finished_run_of_arm_one_is_sheeted(self):
         with tempfile.TemporaryDirectory() as root, mock.patch.dict(
                 os.environ, {"EA_ECOSYSTEM_CACHE": root}):

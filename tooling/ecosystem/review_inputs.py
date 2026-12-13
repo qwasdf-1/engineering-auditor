@@ -19,8 +19,9 @@ repository map, the digest, and inputs.json with timings and sizes.
 Jobs run in parallel (two by default, for four cores), so one repository
 fetches while another scans. `--review-command` runs `--review-runs` times
 per repository before its checkout is deleted; in each argument `{repo}`,
-`{report}`, `{history}`, and `{out}` become paths and `{run}` the run's
-number, so runs write `{out}/review-{run}.json`.
+`{report}`, `{history}`, and `{out}` become paths, `{id}` the repository's
+ID, and `{run}` the run's number, so runs write `{out}/review-{run}.json`
+(and a replay can name another label's `review-{run}.json` by `{id}`).
 
 Preparing a label again continues it: a repository whose inputs and runs
 are recorded is skipped, a prepared one keeps its report and digest, a
@@ -155,7 +156,7 @@ def prepare_repository(repository, settings: Settings, out_root: Path) -> dict:
             out.mkdir(parents=True)
             inputs = scan_inputs(repository, settings, checkout, out, fetch_seconds)
             write_json(inputs_path, inputs)
-        places = {"repo": checkout, "report": out / "audit.json",
+        places = {"repo": checkout, "id": repository["id"], "report": out / "audit.json",
                   "history": out / "history.json", "out": out}
         for run in pending:
             record = out / f"review-{run}.json"

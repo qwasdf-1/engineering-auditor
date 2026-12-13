@@ -6,6 +6,10 @@
 //! is written after each question, marked stopped until the review ends,
 //! so `--resume` with that record continues an interrupted or stopped run.
 //! Progress (each question, each retry, each slow request) goes to stderr.
+//!
+//! `--replay-from <record> --only <kind>` (repeatable) asks only the named
+//! kinds of question of a finished review again, on the same subjects with
+//! a full run's budget shares, to measure a prompt or template change.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -19,9 +23,9 @@ use auditor_report::parse_repository_map_reference;
 use auditor_review::{
     load_and_validate_repository_map, load_history_digest, run_engineering_review, AgentRoute,
     AgentRuntime, AgentRuntimeKind, ClaudeCodeRuntime, EngineeringReview, HostedConsent,
-    HttpTransport, OpencodeRuntime, QuestionTemplateBundle, RecommendationChecker, RepositoryView,
-    ReviewBrief, ReviewPromptBundleV2, ReviewRoute, ReviewRoutesV2, ReviewSetup,
-    TranscriptRecorder, VibeRuntime, DEFAULT_PATCH_CHECKS, VIBE_LOGIN,
+    HttpTransport, OpencodeRuntime, QuestionKind, QuestionTemplateBundle, RecommendationChecker,
+    Replay, RepositoryView, ReviewBrief, ReviewPromptBundleV2, ReviewRoute, ReviewRoutesV2,
+    ReviewSetup, TranscriptRecorder, VibeRuntime, DEFAULT_PATCH_CHECKS, VIBE_LOGIN,
 };
 use auditor_scan::{PatchChecker, TestCommand};
 use serde_json::Value;
@@ -47,6 +51,8 @@ struct Options {
     transcript: Option<PathBuf>,
     output: Option<PathBuf>,
     resume: Option<PathBuf>,
+    replay_from: Option<PathBuf>,
+    only: Vec<QuestionKind>,
     consent: HostedConsent,
 }
 
@@ -69,6 +75,14 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             "--transcript" => options.transcript = Some(path()?),
             "--output" => options.output = Some(path()?),
             "--resume" => options.resume = Some(path()?),
+            "--replay-from" => options.replay_from = Some(path()?),
+            "--only" => {
+                let value = cursor.required(argument)?;
+                options.only.push(
+                    serde_json::from_value(Value::String(value.to_string()))
+                        .map_err(|_| format!("--only takes a question kind, not `{value}`"))?,
+                );
+            }
             "--check-patches" => options.check_patches = true,
             "--include-references" => options.include_references = true,
             "--max-patch-checks" => {
@@ -85,6 +99,9 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     })?;
     if !options.experimental {
         return Err("review run was removed while the engineering review is rebuilt; the rebuilt review runs with --experimental-reviewer (see docs/reference/layer6-llm-review.md)".to_string());
+    }
+    if options.replay_from.is_some() == options.only.is_empty() {
+        return Err("--replay-from and --only go together".to_string());
     }
     review(options)
 }
@@ -156,13 +173,16 @@ fn review(options: Options) -> Result<String, String> {
     };
     let prior = options
         .resume
-        .map(|path| {
-            parse_file(&path, "review to resume", |text| {
-                serde_json::from_str::<EngineeringReview>(text)
-                    .map_err(|error| format!("invalid review to resume: {error}"))
-            })
-        })
+        .map(|path| read_review(&path, "review to resume"))
         .transpose()?;
+    let replayed = options
+        .replay_from
+        .map(|path| read_review(&path, "review to replay"))
+        .transpose()?;
+    let replay = replayed.as_ref().map(|review| Replay {
+        review,
+        kinds: options.only.clone(),
+    });
     // A resumed run's transcript continues the stopped run's.
     let earlier_transcript = match (&prior, &options.transcript) {
         (Some(_), Some(path)) if path.exists() => {
@@ -224,6 +244,7 @@ fn review(options: Options) -> Result<String, String> {
                 .map(|checker| checker as &dyn RecommendationChecker),
             max_patch_checks: options.max_patch_checks.unwrap_or(DEFAULT_PATCH_CHECKS),
             resume: prior.as_ref(),
+            replay: replay.as_ref(),
             checkpoint: options
                 .output
                 .is_some()
@@ -324,4 +345,11 @@ impl RecommendationChecker for ScanChecker<'_> {
     fn check(&self, patch: &str, cited_findings: &[String]) -> Value {
         serde_json::to_value(self.0.check(patch, cited_findings)).expect("a patch check serializes")
     }
+}
+
+fn read_review(path: &std::path::Path, what: &str) -> Result<EngineeringReview, String> {
+    parse_file(path, what, |text| {
+        serde_json::from_str::<EngineeringReview>(text)
+            .map_err(|error| format!("invalid {what}: {error}"))
+    })
 }

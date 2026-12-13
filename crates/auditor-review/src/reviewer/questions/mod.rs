@@ -51,7 +51,7 @@ impl QuestionKind {
         Self::RemediationPlan,
     ];
 
-    fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Self::HotspotAssessment => "Hotspot assessment",
             Self::SharedRootCause => "Shared root cause",
