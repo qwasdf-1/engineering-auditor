@@ -253,8 +253,8 @@ runs a repository, as Opus labelled them blind under rubric 2:
 - After that rerun, the reviewer prompt gained a claim-precision sentence
   (bundle `review-prompt-bundle:f22d40d3…`): numbers only from a tool
   result or a count of lines read, effects only as far as the code carries
-  them, and a read before any claim the code can settle. No arm has been
-  rerun on it yet; the runs above used the earlier bundle.
+  them, and a read before any claim the code can settle. The runs above
+  used the earlier bundle.
 - The `precise-l6v11` run (2026-12-12) repeats DeepSeek's arm 1 three
   times a repository on that bundle, built from the commit `l6v10` ran so
   the prompt is the only change (scans and history digests byte for byte
@@ -276,6 +276,39 @@ runs a repository, as Opus labelled them blind under rubric 2:
   fewer wrong claims than the report arm on ranger and zaproxy but not
   lychee, and fewer useful items on all three (zaproxy by under one a
   review). The gap is still volume, about 32 useful items a run.
+- The gap sits in hotspot assessment: summed over the three repositories,
+  EA had 90 useful hotspot items a run to the report arm's 124, while the
+  other question kinds were near parity or ahead. EA's hotspot items were
+  mostly claims (251 claims to 88 recommendations over nine reviews), and
+  claims that restate a file's metrics were judged not actionable.
+- The `hotspot-screen-l6v12` screening run (2026-12-13) does not count
+  toward criterion 2: it changes EA's hotspot question alone, so the arms
+  no longer ask the same questions. It tried hotspot template version 4,
+  which replaced "Recommend a change only where the evidence supports one."
+  with: "For each file you judge high or medium risk, recommend the change
+  the code you read supports, naming the symbol or lines to change and
+  what the change must keep; where the risk needs no change yet, say why
+  in a claim. A claim must add what the code shows beyond the signal that
+  ranked the file: its metrics, importers, and churn are already in front
+  of the reader." Built from the `precise-l6v11` binary with only that
+  template and replay mode added, it replayed the hotspot questions of
+  each `precise-l6v11` review (`review run --replay-from … --only
+  hotspot_assessment`; scans and history byte for byte as `l6v8`'s), and
+  the judge scored those against the baselines' hotspot items alone. Per
+  run, hotspot items only (useful / wrong / partly):
+
+  | Repository | Version 4 | Version 3 (`precise-l6v11`) | Report arm |
+  |---|---|---|---|
+  | lychee | 33.0 / 1.7 / 8.0 | 28.7 / 0.3 / 7.3 | 38.0 / 1.5 / 1.5 |
+  | ranger | 31.0 / 2.0 / 12.0 | 33.3 / 1.3 / 5.3 | 48.5 / 1.0 / 9.5 |
+  | zaproxy | 24.7 / 3.7 / 11.3 | 28.0 / 1.7 / 9.3 | 37.5 / 2.5 / 5.0 |
+  | all | 88.7 / 7.3 / 31.3 | 90.0 / 3.3 / 22.0 | 124.0 / 5.0 / 16.0 |
+
+  The wording failed the screen. Useful items did not move, wrong claims
+  doubled, and partly items rose by nine a run. The mix of answers stayed
+  as it was: again 251 claims to 88 recommendations over nine reviews.
+  Version 4 was not shipped, and the matched run (the same wording in the
+  bare and report arms, then full reviews) was not started.
 
 ## Qualification Corpus
 
