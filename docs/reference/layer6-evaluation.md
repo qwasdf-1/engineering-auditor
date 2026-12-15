@@ -309,6 +309,53 @@ runs a repository, as Opus labelled them blind under rubric 2:
   as it was: again 251 claims to 88 recommendations over nine reviews.
   Version 4 was not shipped, and the matched run (the same wording in the
   bare and report arms, then full reviews) was not started.
+- Three more screening runs on Muse Ember 1.1 (2026-12-14 and 15, free
+  in Standard mode), none of them counted, all scored against
+  `ember-floor-l6v9`'s judged bare and report arms with scans and history
+  byte for byte as that run's. On Ember the hotspot gap is recommendations
+  alone: useful hotspot claims were at parity with the report arm, useful
+  recommendations 18.5 a run to 36.
+  - `ember-hotspot-ctl-l6v13` and `ember-hotspot-v4-l6v13` replay the
+    hotspot questions of each `l6v9` review, with the current template
+    and with version 4 above. One version 4 review stopped on a
+    provider error ("A backend service is temporarily unavailable") and
+    was resumed from its checkpoint. Per run, hotspot items only (useful
+    / wrong / partly, then useful recommendations):
+
+    | Repository | Version 4 | Current template | Report arm |
+    |---|---|---|---|
+    | lychee | 33.0 / 0.5 / 3.0, 5.5 | 24.0 / 0.5 / 1.0, 5.0 | 22.0 / 1.5 / 4.0, 8.0 |
+    | ranger | 32.0 / 0.0 / 4.5, 10.0 | 32.0 / 0.0 / 3.5, 9.5 | 27.5 / 0.0 / 1.5, 13.0 |
+    | zaproxy | 29.5 / 3.5 / 3.5, 8.0 | 35.0 / 4.0 / 5.0, 8.5 | 45.0 / 0.5 / 2.5, 15.0 |
+    | all | 94.5 / 4.0 / 11.0, 23.5 | 91.0 / 4.5 / 9.5, 23.0 | 94.5 / 2.0 / 8.0, 36.0 |
+
+    Version 4 moved useful items by 3.5 a run (lychee up 9, zaproxy down
+    5.5), within the spread, and useful recommendations not at all. It
+    fails the screen on Ember as on DeepSeek.
+  - `ember-defect-l6v14` and `ember-ctl-l6v14` are full reviews, two a
+    repository, with and without a defect slot in the hotspot question:
+    the hotspot template took `unreported_defect` claims, held to the
+    defect search's rules (a cited source span and a failure_scenario),
+    and the defect search was told not to record a defect again. Full
+    reviews rather than a replay, so that defects moved from the defect
+    search to the hotspot answers would not count as a gain. Per run,
+    useful / wrong / partly:
+
+    | Questions | Defect slot | Current templates | Report arm |
+    |---|---|---|---|
+    | all | 267.5 / 10.0 / 24.0 | 265.5 / 8.0 / 20.0 | 205.0 / 20.0 / 36.5 |
+    | hotspot | 88.5 / 3.5 / 11.5 | 89.5 / 2.5 / 6.5 | 94.5 / 2.0 / 8.0 |
+    | defect search | 13.5 / 2.0 / 1.5 | 13.5 / 3.5 / 3.5 | 6.0 / 8.5 / 6.5 |
+
+    Ember used the slot (38 defects in hotspot answers over six reviews)
+    but in place of other hotspot claims (100 risk and coupling claims to
+    137), and the defect search still recorded 48 defects to 47. Useful
+    items did not move, so the slot was not shipped either.
+  - The current-template full reviews lead the report arm by 60 useful
+    items a run with fewer wrong claims (8 to 20), more than `l6v9`'s
+    margin of 30. Most of the rise is the remediation plan, 8 useful
+    items a run to 26.5, after the plan-budget fix. Hotspot assessment
+    remains the one kind where EA trails.
 
 ## Qualification Corpus
 
