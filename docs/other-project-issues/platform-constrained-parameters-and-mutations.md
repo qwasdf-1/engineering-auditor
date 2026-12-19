@@ -1,8 +1,8 @@
 # Platform overrides and domain mutations reported as parameter or out-parameter defects
 
-**Status:** `too_many_parameters` part fixed after 1.5.0 (2d32b8e,
-unreleased); `out_parameter` part open. **Observed:** 2026-10-30 with
-Engineering Auditor 1.5.0 in Java Minecraft (Fabric) mods; `out_parameter`
+**Status:** `too_many_parameters` part fixed in 1.6.0 (2d32b8e);
+`out_parameter` part open. **Observed:** 2026-10-30 with Engineering
+Auditor 1.5.0 in Java Minecraft (Fabric) mods; `out_parameter`
 reproduced again on 2026-11-18 at 5513420.
 
 Two patterns in framework-driven game code drew findings that the code could

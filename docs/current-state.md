@@ -1,6 +1,6 @@
 # Current State
 
-What Engineering Auditor does today, by area, as of 1.5.0. Limitations are
+What Engineering Auditor does today, by area, as of 1.6.0. Limitations are
 in [`known-gaps.md`](known-gaps.md).
 
 ## Release
@@ -22,6 +22,9 @@ and promotes `eager_log_formatting` to the gating profile. 1.5.0 adds
 inline suppressions with the gating `invalid_suppression`, two structural
 detectors (pass-through wrappers, single-implementation abstractions), and
 C and C++ skipped tests, and promotes `sql_injection` to the gating profile.
+1.6.0 adds near and equivalent duplicate detection, recalibrates severities
+(severity policy v2), narrows the gating profile to 52 detectors, and adds
+the rebuilt AI review and complexity grouping as experimental surfaces.
 
 ## Scanning
 

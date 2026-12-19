@@ -1,6 +1,6 @@
 # PyYAML safe-loader subclasses are reported as unsafe deserialization
 
-**Status:** Fixed after 1.5.0 (092ad43, unreleased). **Observed:**
+**Status:** Fixed in 1.6.0 (092ad43). **Observed:**
 2026-10-29 and 2026-10-30 with Engineering Auditor 1.5.0.
 
 ## Evidence

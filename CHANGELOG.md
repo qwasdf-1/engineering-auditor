@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 - Severity Policy v2, Duplicate Detectors, And The Rebuilt Review
+
+Two detectors join the catalog, now 126: `near_duplicate_detection` finds
+copies that differ by short edits, and `equivalent_duplicate_detection`
+finds functions with the same effects whatever the order of their
+statements or the names of their locals. Both run in the `full` profile.
+Severity policy v2 keeps high for likely defects and security exposures;
+on lychee, ranger, and zaproxy high findings go from 349 to 40, and for
+this release the report marks each changed finding with
+`previous_severity`. The gating profile narrows to 52 detectors:
+`hardcoded_credential`, `package_coupling_metrics`, and
+`stale_link_reference` move to `full`, and fourteen gating detectors run
+only in `full` in the languages where they held false positives. A shared
+type hierarchy, repository-local type facts, and dotted-call resolution
+remove false positives across many detectors. Stable surfaces are
+otherwise unchanged. The detector contract changed, so a 1.5.0 baseline
+needs `auditor baseline rekey` before `gate` accepts it, and `gate` now
+says so. Experimental: complexity grouping (`--group-complexity`), and the
+rebuilt AI review (`review run --experimental-reviewer`, `review
+check-patch`, `review history`, `review qualify`), which replaces the v2
+review commands.
 
 ### Added
 
