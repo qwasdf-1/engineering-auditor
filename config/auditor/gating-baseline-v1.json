@@ -498,6 +498,15 @@
       "path": "tooling/ecosystem/review_inputs.py",
       "reason": "Reviewed 2026-11-18: the growth is the qualification harness's prepare and qualify commands (2b01210, 118 net lines), continuing a label and resuming stopped runs (b97e3bf, 41), and novelty grading (22078b3, 6). History-dependent hotspot; the operator approved baselining it (2026-11-18) until it leaves the 14-day window.",
       "title": "Growth-weighted file complexity hotspot"
+    },
+    {
+      "detector": "churn_complexity_hotspot",
+      "id": "EA-4e347a864f60db0a",
+      "identity": {},
+      "message": "tooling/review_eval/repo_mcp.py is complex and growing (CCX=55, growth=+50 LOC).",
+      "path": "tooling/review_eval/repo_mcp.py",
+      "reason": "Reviewed 2026-12-19: the file is new in the window (0a450f5). Its growth is returning each line of EA's staged scan once per run (1cb9cf3, 34 net lines), the read cap (7de0128, 9), and grep over the staged scan at any size (5a568bd, 8); ff3132e simplified its arguments (-1, CCX 58 to 55). A split cannot help: Vibe and the tests run it as a script under python3 -I, which imports no sibling module. History-dependent hotspot; the operator approved baselining it (2026-12-19) until it leaves the 14-day window.",
+      "title": "Growth-weighted file complexity hotspot"
     }
   ],
   "evidence_graph_schema_version": 2,
