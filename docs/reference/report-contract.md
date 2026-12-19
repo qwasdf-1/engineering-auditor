@@ -286,7 +286,8 @@ stays resolved plus new. The report baseline envelope (schema 2) and the gate
 result (schema 2) list carried pairs as `{baseline_id, current_id, pass}`.
 
 `gate --baseline` rejects any new finding (carried findings are not new) or
-incompatible identity; `gate --max-findings` enforces an absolute budget.
+incompatible identity, with the reason on stderr; `gate --max-findings`
+enforces an absolute budget.
 Exit code 0 passes, 1 is a structured policy failure, and 2 is invalid input
 or execution failure. Review gating separately requires valid dispositions
 for every material recommendation; it never requires accepting a

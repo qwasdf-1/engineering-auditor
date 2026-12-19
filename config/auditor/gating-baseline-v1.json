@@ -1,5 +1,5 @@
 {
-  "analysis_contract_digest": "fnv1a64:eb977c073ff8f85c",
+  "analysis_contract_digest": "fnv1a64:4b48588e12aae1c3",
   "analysis_method": "auto",
   "entries": [
     {
@@ -52,7 +52,7 @@
       "identity": {
         "anchor": "structural:clone:7be668c0cb9cebcd"
       },
-      "message": "Clone class spans 62 normalized tokens across 2 non-overlapping occurrence(s).",
+      "message": "Clone class spans 62 normalized tokens across 3 non-overlapping occurrence(s).",
       "path": "crates/auditor-detectors/src/async_rules.rs",
       "reason": "Reviewed 2026-10-18 (operator approved): duplicate-detector false positive, finding! builder boilerplate: each detector constructs its own finding from distinct literals.",
       "title": "Normalized source clone class exceeds budget"
@@ -173,7 +173,7 @@
       "identity": {
         "anchor": "symbol:run_foundation_owner"
       },
-      "message": "Function `run_foundation_owner` has 14 branch decision points.",
+      "message": "Function `run_foundation_owner` has 16 branch decision points.",
       "path": "crates/auditor-detectors/src/dispatcher.rs",
       "reason": "Source-reviewed legitimate maintained debt; no detector defect or false-positive mechanism accepted.",
       "title": "Function exceeds branch complexity budget"
@@ -289,6 +289,15 @@
       "title": "Normalized source clone class exceeds budget"
     },
     {
+      "detector": "churn_complexity_hotspot",
+      "id": "EA-2e892e9f9259bc48",
+      "identity": {},
+      "message": "crates/auditor-detectors/src/lib.rs is complex and growing (CCX=59, growth=+68 LOC).",
+      "path": "crates/auditor-detectors/src/lib.rs",
+      "reason": "Reviewed 2026-11-03: the file did not change; removing the v2 Layer 6 review crate (about 36k lines of complex, growing files) lowered the growth and complexity quartiles this hotspot is measured against. History-dependent hotspot accepted (operator approved) until it leaves the 14-day window.",
+      "title": "Growth-weighted file complexity hotspot"
+    },
+    {
       "detector": "function_complexity",
       "id": "EA-f9667f3e04a496f0",
       "identity": {
@@ -309,6 +318,24 @@
       "path": "crates/auditor-detectors/src/repository_graph.rs",
       "reason": "Source-reviewed legitimate maintained debt; no detector defect or false-positive mechanism accepted.",
       "title": "Function parameter list exceeds budget"
+    },
+    {
+      "detector": "churn_complexity_hotspot",
+      "id": "EA-8443fce73dcaacba",
+      "identity": {},
+      "message": "crates/auditor-detectors/src/repository_map.rs is complex and growing (CCX=44, growth=+109 LOC).",
+      "path": "crates/auditor-detectors/src/repository_map.rs",
+      "reason": "Reviewed 2026-11-04: the growth is the map v2 pass (c575497, about 79 net lines) and the orientation pack (9369327, about 30 lines that read each file's digest and line count in one pass). History-dependent hotspot accepted (operator approved) until it leaves the 14-day window.",
+      "title": "Growth-weighted file complexity hotspot"
+    },
+    {
+      "detector": "churn_complexity_hotspot",
+      "id": "EA-b7259791775ea7ab",
+      "identity": {},
+      "message": "crates/auditor-detectors/src/source_discovery.rs is complex and growing (CCX=89, growth=+73 LOC).",
+      "path": "crates/auditor-detectors/src/source_discovery.rs",
+      "reason": "Reviewed 2026-11-04: the largest growth is the patch checker (e07bbaa, about 39 net lines that split out the repository walk and list every file it visits for a scratch copy) over the 2026-11-02 false-positive fixes. History-dependent hotspot accepted under the operator-approved precedent until it leaves the 14-day window.",
+      "title": "Growth-weighted file complexity hotspot"
     },
     {
       "detector": "function_complexity",
@@ -353,6 +380,15 @@
       "path": "crates/auditor-detectors/src/structural.rs",
       "reason": "Source-reviewed legitimate maintained debt; no detector defect or false-positive mechanism accepted.",
       "title": "Function parameter list exceeds budget"
+    },
+    {
+      "detector": "churn_complexity_hotspot",
+      "id": "EA-6da0ab48379146d9",
+      "identity": {},
+      "message": "crates/auditor-detectors/src/structure_index.rs is complex and growing (CCX=54, growth=+98 LOC).",
+      "path": "crates/auditor-detectors/src/structure_index.rs",
+      "reason": "Reviewed 2026-11-03: the growth is the shared repository facts pass (c575497), which made the structure index own the type hierarchy and entry points; about half of it is a test-only fixture helper. History-dependent hotspot accepted (operator approved) until it leaves the 14-day window.",
+      "title": "Growth-weighted file complexity hotspot"
     },
     {
       "detector": "churn_complexity_hotspot",
@@ -420,51 +456,6 @@
     },
     {
       "detector": "churn_complexity_hotspot",
-      "id": "EA-2e892e9f9259bc48",
-      "identity": {},
-      "message": "crates/auditor-detectors/src/lib.rs is complex and growing (CCX=59, growth=+68 LOC).",
-      "path": "crates/auditor-detectors/src/lib.rs",
-      "reason": "Reviewed 2026-11-03: the file did not change; removing the v2 Layer 6 review crate (about 36k lines of complex, growing files) lowered the growth and complexity quartiles this hotspot is measured against. History-dependent hotspot accepted (operator approved) until it leaves the 14-day window.",
-      "title": "Growth-weighted file complexity hotspot"
-    },
-    {
-      "detector": "churn_complexity_hotspot",
-      "id": "EA-6da0ab48379146d9",
-      "identity": {},
-      "message": "crates/auditor-detectors/src/structure_index.rs is complex and growing (CCX=54, growth=+98 LOC).",
-      "path": "crates/auditor-detectors/src/structure_index.rs",
-      "reason": "Reviewed 2026-11-03: the growth is the shared repository facts pass (c575497), which made the structure index own the type hierarchy and entry points; about half of it is a test-only fixture helper. History-dependent hotspot accepted (operator approved) until it leaves the 14-day window.",
-      "title": "Growth-weighted file complexity hotspot"
-    },
-    {
-      "detector": "churn_complexity_hotspot",
-      "id": "EA-8443fce73dcaacba",
-      "identity": {},
-      "message": "crates/auditor-detectors/src/repository_map.rs is complex and growing (CCX=44, growth=+109 LOC).",
-      "path": "crates/auditor-detectors/src/repository_map.rs",
-      "reason": "Reviewed 2026-11-04: the growth is the map v2 pass (c575497, about 79 net lines) and the orientation pack (9369327, about 30 lines that read each file's digest and line count in one pass). History-dependent hotspot accepted (operator approved) until it leaves the 14-day window.",
-      "title": "Growth-weighted file complexity hotspot"
-    },
-    {
-      "detector": "churn_complexity_hotspot",
-      "id": "EA-b7259791775ea7ab",
-      "identity": {},
-      "message": "crates/auditor-detectors/src/source_discovery.rs is complex and growing (CCX=89, growth=+73 LOC).",
-      "path": "crates/auditor-detectors/src/source_discovery.rs",
-      "reason": "Reviewed 2026-11-04: the largest growth is the patch checker (e07bbaa, about 39 net lines that split out the repository walk and list every file it visits for a scratch copy) over the 2026-11-02 false-positive fixes. History-dependent hotspot accepted under the operator-approved precedent until it leaves the 14-day window.",
-      "title": "Growth-weighted file complexity hotspot"
-    },
-    {
-      "detector": "churn_complexity_hotspot",
-      "id": "EA-a740de446883aeaf",
-      "identity": {},
-      "message": "crates/auditor-review/src/reviewer/view.rs is complex and growing (CCX=81, growth=+57 LOC).",
-      "path": "crates/auditor-review/src/reviewer/view.rs",
-      "reason": "Reviewed 2026-11-04: the file is new in the window (9369327); the growth is the history digest (e07bbaa, 48 lines) and the findings_in detail row (b2ddc9f, 9 lines). History-dependent hotspot accepted under the operator-approved precedent until it leaves the 14-day window.",
-      "title": "Growth-weighted file complexity hotspot"
-    },
-    {
-      "detector": "churn_complexity_hotspot",
       "id": "EA-4851dc66eab90b6b",
       "identity": {},
       "message": "crates/auditor-review/src/provider/transport.rs is complex and growing (CCX=33, growth=+161 LOC).",
@@ -488,6 +479,15 @@
       "message": "crates/auditor-review/src/reviewer/driver/calls.rs is complex and growing (CCX=40, growth=+117 LOC).",
       "path": "crates/auditor-review/src/reviewer/driver/calls.rs",
       "reason": "Reviewed 2026-11-18: the file is new in the window (b2ddc9f). Its growth is waiting out outages and resuming stopped reviews (b97e3bf, 61 net lines), progress logging (79cf698, 26), Retry-After and per-provider request spacing (99d1891, 17), and live tuning (546d465, 10). History-dependent hotspot; the operator approved baselining it (2026-11-18) until it leaves the 14-day window.",
+      "title": "Growth-weighted file complexity hotspot"
+    },
+    {
+      "detector": "churn_complexity_hotspot",
+      "id": "EA-a740de446883aeaf",
+      "identity": {},
+      "message": "crates/auditor-review/src/reviewer/view.rs is complex and growing (CCX=81, growth=+57 LOC).",
+      "path": "crates/auditor-review/src/reviewer/view.rs",
+      "reason": "Reviewed 2026-11-04: the file is new in the window (9369327); the growth is the history digest (e07bbaa, 48 lines) and the findings_in detail row (b2ddc9f, 9 lines). History-dependent hotspot accepted under the operator-approved precedent until it leaves the 14-day window.",
       "title": "Growth-weighted file complexity hotspot"
     },
     {

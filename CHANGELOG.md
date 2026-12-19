@@ -711,6 +711,10 @@
 
 ### Fixed
 
+- `gate --baseline` refusing an incomparable baseline said only
+  `incomparable`: why, and that `auditor baseline rekey` can rebind a
+  baseline whose detector contract alone changed, now goes to stderr. The
+  result on stdout is unchanged.
 - `contracts/audit-report.schema.json` required `repository_map.schema_version`
   to be 1, but reports have written 2 since map v2, so every report failed
   validation against the published schema. The schema now says 2, and a test

@@ -178,10 +178,10 @@ fn compare_baseline(
 ) -> Result<GateResult, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|_| policy_error("baseline_required", "missing", current.len()))?;
-    let baseline = parse_baseline_document(&text)
-        .map_err(|_| policy_error("baseline_required", "incomparable", current.len()))?;
+    let baseline =
+        parse_baseline_document(&text).map_err(|error| incomparable(&error, current.len()))?;
     let matched = match_report_baseline(&baseline, report)
-        .map_err(|_| policy_error("baseline_required", "incomparable", current.len()))?;
+        .map_err(|error| incomparable(&error, current.len()))?;
     let new_findings = current
         .iter()
         .filter(|finding| matched.new.contains(&finding.id))
@@ -217,6 +217,14 @@ fn compare_budget(maximum: usize, current: &[auditor_report::ParsedFinding]) -> 
         resolved: 0,
         persisting: current.len(),
     }
+}
+
+/// The policy failure for a baseline the report cannot be compared with. Why,
+/// and how to rebind the baseline when only the detector contract changed,
+/// goes to stderr; the result on stdout keeps its schema.
+fn incomparable(error: &str, total: usize) -> String {
+    eprintln!("auditor: {error}");
+    policy_error("baseline_required", "incomparable", total)
 }
 
 fn policy_error(reason: &'static str, baseline_status: &'static str, total: usize) -> String {
