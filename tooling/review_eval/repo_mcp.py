@@ -18,6 +18,7 @@ answer, and Vibe cannot load a session that large to resume it. FILE keeps
 the returned lines across the run's questions, each its own Vibe process.
 """
 
+import argparse
 import fnmatch
 import json
 import os
@@ -141,9 +142,7 @@ class Repository:
         if not self.scanned(file):
             return False
         spans = self.pages.setdefault(str(file), [])
-        covered = set()
-        for low, high in spans:
-            covered.update(range(low, high + 1))
+        covered = {line for low, high in spans for line in range(low, high + 1)}
         if covered.issuperset(range(first, last + 1)):
             return True
         spans.append([first, last])
@@ -235,15 +234,15 @@ def respond(repository: Repository, message: dict) -> dict | None:
 
 
 def main(argv=None) -> int:
-    roots = list(argv if argv is not None else sys.argv[1:])
-    options = {}
-    while roots[:1] and roots[0] in ("--once", "--ledger") and len(roots) > 1:
-        options[roots[0][2:]] = roots[1]
-        del roots[:2]
-    if not roots or ("once" in options) != ("ledger" in options):
-        print("usage: repo_mcp.py [--once DIR --ledger FILE] ROOT [ROOT ...]", file=sys.stderr)
-        return 2
-    repository = Repository(roots, **options)
+    parser = argparse.ArgumentParser(
+        usage="repo_mcp.py [--once DIR --ledger FILE] ROOT [ROOT ...]")
+    parser.add_argument("--once")
+    parser.add_argument("--ledger")
+    parser.add_argument("roots", nargs="+")
+    options = parser.parse_args(argv)
+    if (options.once is None) != (options.ledger is None):
+        parser.error("--once and --ledger go together")
+    repository = Repository(options.roots, options.once, options.ledger)
     for line in sys.stdin:
         try:
             message = json.loads(line)
