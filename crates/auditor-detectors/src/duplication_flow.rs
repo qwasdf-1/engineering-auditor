@@ -463,14 +463,14 @@ fn join_flow_pairs(
     let mut roots = (0..functions.len()).collect::<Vec<_>>();
     for pair in &pairs {
         let (left, right) = (
-            gapped::find_root(&mut roots, pair.left),
-            gapped::find_root(&mut roots, pair.right),
+            classes::find_root(&mut roots, pair.left),
+            classes::find_root(&mut roots, pair.right),
         );
         roots[left.max(right)] = left.min(right);
     }
     let mut classes: BTreeMap<usize, FlowClass> = BTreeMap::new();
     for pair in pairs {
-        let root = gapped::find_root(&mut roots, pair.left);
+        let root = classes::find_root(&mut roots, pair.left);
         let class = classes.entry(root).or_insert(FlowClass {
             occurrences: Vec::new(),
             similarity: usize::MAX,
@@ -496,7 +496,7 @@ fn join_flow_pairs(
 }
 
 fn equivalent_finding(files: &[TokenizedFile], class: FlowClass) -> Option<Finding> {
-    let report = gapped::JoinedReport {
+    let report = classes::JoinedReport {
         title: "Functions compute the same effects from the same inputs",
         recommendation: "Consolidate the functions into one when they implement one concept, passing what differs (a literal, a type, a callee) as a parameter; their names, locals, and statement order do not change what they do.",
         anchor: "flow-clone",
@@ -509,7 +509,7 @@ fn equivalent_finding(files: &[TokenizedFile], class: FlowClass) -> Option<Findi
             ("reordered", class.reordered),
         ],
     };
-    gapped::joined_finding(
+    classes::joined_finding(
         "equivalent_duplicate_detection",
         files,
         &class.occurrences,

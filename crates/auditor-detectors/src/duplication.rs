@@ -12,13 +12,15 @@ const FNV1A_PRIME: u64 = 0x0000_0100_0000_01b3;
 const MIN_TOKENS: usize = 50;
 const MIN_LINES: usize = 8;
 
+#[path = "duplication_classes.rs"]
+mod classes;
+pub(crate) use classes::drop_superseded_clones;
 #[path = "duplication_filters.rs"]
 mod filters;
 #[path = "duplication_flow.rs"]
 mod flow;
 #[path = "duplication_gapped.rs"]
 mod gapped;
-pub(crate) use gapped::drop_superseded_clones;
 #[path = "duplication_matcher.rs"]
 mod matcher;
 use filters::{
