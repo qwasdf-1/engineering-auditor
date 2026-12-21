@@ -491,7 +491,7 @@ fn agent_slop_live_oracle_matches_atomic_rule_capabilities() {
             donor_rule: "structural.class.inheritance.depth",
             ea_detector: "class_structure_metrics",
             relative_path: "source.py",
-            source: "class A: pass\nclass B(A): pass\nclass C(B): pass\nclass D(C): pass\nclass E(D): pass\nclass F(E): pass\n",
+            source: "class A: pass\nclass B(A): pass\nclass C(B): pass\nclass D(C): pass\nclass E(D): pass\nclass F(E):\n    def run(self):\n        return 1\n",
             profile: ScanProfile::Full,
         },
         ParityCase {
