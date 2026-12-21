@@ -407,8 +407,11 @@ fn agent_slop_live_oracle_matches_atomic_rule_capabilities() {
             donor_id: "agent-slop-lint",
             donor_rule: "lexical.stutter",
             ea_detector: "identifier_stutter",
-            relative_path: "source.py",
-            source: "def process_pdf_document(data):\n    pdf_document_bytes = 1\n    return data\n",
+            // EA reads stutter as Go's and Rust's package-prefix rule, so the
+            // shared case is a Go function both tools flag: the donor for the
+            // local it reads, EA for the package name it repeats.
+            relative_path: "chubby.go",
+            source: "package chubby\n\nvar defaultFilePath = \"/var/lib/chubby\"\n\nfunc ChubbyFilePath() string { return defaultFilePath }\n",
             profile: ScanProfile::Full,
         },
         ParityCase {
