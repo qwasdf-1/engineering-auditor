@@ -22,7 +22,10 @@ checkouts and runtimes are intentionally untracked. Release qualification
 invokes all 21 explicitly; their bodies contain no environment-sensitive early
 return or soft-skip path.
 
-Line agreement is exact whenever both tools emit a line. A path-only match is
+Line agreement is exact whenever both tools emit a line, with one exception:
+agent-slop names a cloned function by its `def` line and EA reports the first
+line of the cloned body, so a `structural.duplication` finding matches when
+EA's line falls inside the function the donor names. A path-only match is
 permitted only when one side's typed finding has no line; the current sole case
 is EA's file-level `god_module` finding.
 
@@ -63,7 +66,8 @@ local capability tests that replace a misleading custom-rule parity claim.
   difficulty, verbosity, tersity, god module, cognitive/cyclomatic/NPath,
   WMC/CBO/DIT/NOC, hidden mutators, escape-hatch density,
   duplication, dependency cycles, package distance, and hotspots. Stutter and
-  sibling redundancy are verified precision extensions. String sentinels are
+  sibling redundancy are verified precision extensions; EA reads stutter as
+  Go's and Rust's package-prefix rule, so the shared stutter case is Go. String sentinels are
   also a verified precision extension: EA requires the named string parameter
   to participate in conditional or match logic with at least two distinct
   string values, avoiding donor findings on passive boundary-conversion
