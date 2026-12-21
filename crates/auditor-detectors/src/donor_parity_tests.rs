@@ -300,7 +300,7 @@ fn bandit_live_oracle_matches_atomic_security_capabilities() {
             ea_detector: "shell_execution",
             relative_path: "source.py",
             source: "import subprocess\nsubprocess.call('echo unsafe', shell=True)\n",
-            profile: ScanProfile::Gating,
+            profile: ScanProfile::Full,
         },
     ];
     for case in cases {
@@ -334,7 +334,7 @@ fn agent_slop_live_oracle_matches_atomic_rule_capabilities() {
             ea_detector: "magic_literal_cluster",
             relative_path: "source.py",
             source: "def calculate(value):\n    alpha = value + 11\n    beta = alpha * 17\n    gamma = beta - 23\n    delta = gamma / 29\n    return delta\n",
-            profile: ScanProfile::Gating,
+            profile: ScanProfile::Full,
         },
         ParityCase {
             donor_id: "agent-slop-lint",
@@ -370,7 +370,7 @@ fn agent_slop_live_oracle_matches_atomic_rule_capabilities() {
             ea_detector: "sibling_call_redundancy",
             relative_path: "source.py",
             source: "def first():\n    load(); validate(); persist()\ndef second():\n    load(); validate(); persist()\ndef load(): pass\ndef validate(): pass\ndef persist(): pass\n",
-            profile: ScanProfile::Gating,
+            profile: ScanProfile::Full,
         },
         ParityCase {
             donor_id: "agent-slop-lint",
@@ -410,7 +410,7 @@ fn agent_slop_live_oracle_matches_atomic_rule_capabilities() {
             ea_detector: "stringly_typed_parameter",
             relative_path: "source.py",
             source: "def choose(mode: str):\n    if mode == 'fast':\n        return 1\n    if mode == 'safe':\n        return 2\n    return 0\n",
-            profile: ScanProfile::Gating,
+            profile: ScanProfile::Full,
         },
         ParityCase {
             donor_id: "agent-slop-lint",
@@ -434,7 +434,7 @@ fn agent_slop_live_oracle_matches_atomic_rule_capabilities() {
             ea_detector: "identifier_tersity",
             relative_path: "source.py",
             source: "def terse(aa, bb, cc, dd, ee, gg):\n    hh = aa + bb\n    mm = cc * dd\n    rr = ee + gg + hh + mm\n    return rr\n",
-            profile: ScanProfile::Gating,
+            profile: ScanProfile::Full,
         },
         ParityCase {
             donor_id: "agent-slop-lint",
