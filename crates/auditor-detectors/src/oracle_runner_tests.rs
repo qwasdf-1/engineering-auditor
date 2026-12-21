@@ -186,6 +186,31 @@ pub(crate) const DONOR_CAPABILITY_STATUSES: &[DonorCapabilityStatus] = &[
     },
 ];
 
+/// A filler file for the hotspot parity history. Six are long and flat, two
+/// short and branching, so neither tool's top quartile on growth and on
+/// complexity overlaps anywhere but the hot file: the donor counts a file's
+/// creation as growth, so identical fillers would all tie with its cutoffs.
+fn hotspot_filler(index: usize) -> String {
+    if index < 6 {
+        let body = (0..20 + index)
+            .map(|line| format!("    value{line} = {line}\n"))
+            .collect::<String>();
+        return format!("def filler{index}():\n{body}    return value0\n");
+    }
+    let params = &"abcdefg"[..index];
+    let body = params
+        .chars()
+        .enumerate()
+        .map(|(value, param)| format!("    if {param}:\n        return {value}\n"))
+        .collect::<String>();
+    let signature = params
+        .chars()
+        .map(String::from)
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("def filler{index}({signature}):\n{body}    return 0\n")
+}
+
 pub(crate) fn assert_live_case(adapter: OracleAdapter, case: ParityCase) {
     let project = TempProject::new(case.donor_id);
     prepare_project(&project, adapter, case, case.source);
@@ -293,10 +318,7 @@ fn prepare_project(project: &TempProject, adapter: OracleAdapter, case: ParityCa
         let positive = source.contains("def hot");
         if positive {
             for index in 0..8 {
-                project.write(
-                    &format!("filler{index}.py"),
-                    &format!("def filler{index}():\n    pass\n"),
-                );
+                project.write(&format!("filler{index}.py"), &hotspot_filler(index));
             }
         }
         for args in [
@@ -318,11 +340,21 @@ fn prepare_project(project: &TempProject, adapter: OracleAdapter, case: ParityCa
             );
         }
         if positive {
-            project.write(case.relative_path, &format!("{source}\n# growth\n"));
+            // EA leaves a file's creation out of its growth and wants at least
+            // 50 lines of it, so the second commit grows the hot file by 60.
+            let growth = (0..10)
+                .map(|step| {
+                    format!(
+                        "\n\ndef step{step}(value):\n    if value > {step}:\n        return value - {step}\n    return value\n"
+                    )
+                })
+                .collect::<String>();
+            project.write(case.relative_path, &format!("{source}{growth}"));
             for index in 0..8 {
+                let filler = hotspot_filler(index);
                 project.write(
                     &format!("filler{index}.py"),
-                    &format!("def filler{index}():\n    return {index}\n"),
+                    &format!("{filler}# reviewed\n"),
                 );
             }
             for args in [vec!["add", "."], vec!["commit", "-q", "-m", "growth"]] {
