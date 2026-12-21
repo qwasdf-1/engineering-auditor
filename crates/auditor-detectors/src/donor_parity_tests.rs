@@ -220,7 +220,7 @@ fn jscpd_live_oracle_matches_minimum_token_clones() {
             donor_rule: "minimum-token-clone",
             ea_detector: "source_duplicate_detection",
             relative_path: "source.py",
-            source: "def process_values(items, factor):\n    total = 0\n    total = total + items[0] * factor\n    total = total + items[1] * factor\n    total = total + items[2] * factor\n    total = total + items[3] * factor\n    total = total + items[4] * factor\n    total = total + items[5] * factor\n    total = total + items[6] * factor\n    total = total + items[7] * factor\n    return total\n\ndef aggregate_values(items, factor):\n    total = 0\n    total = total + items[0] * factor\n    total = total + items[1] * factor\n    total = total + items[2] * factor\n    total = total + items[3] * factor\n    total = total + items[4] * factor\n    total = total + items[5] * factor\n    total = total + items[6] * factor\n    total = total + items[7] * factor\n    return total\n",
+            source: "def process_values(items, factor, limit):\n    \"\"\"Average the scaled values above a limit.\"\"\"\n    total = 0\n    seen = set()\n    for item in items:\n        if item in seen:\n            continue\n        seen.add(item)\n        if item > limit:\n            total += item * factor\n        else:\n            total -= item\n    average = total / max(len(seen), 1)\n    return round(average, 2)\n\n\ndef aggregate_values(items, factor, limit):\n    \"\"\"Aggregate distinct readings for the report.\"\"\"\n    total = 0\n    seen = set()\n    for item in items:\n        if item in seen:\n            continue\n        seen.add(item)\n        if item > limit:\n            total += item * factor\n        else:\n            total -= item\n    average = total / max(len(seen), 1)\n    return round(average, 2)\n",
             profile: ScanProfile::Full,
         },
     );
@@ -268,7 +268,7 @@ fn bandit_live_oracle_matches_atomic_security_capabilities() {
             ea_detector: "unsafe_deserialization",
             relative_path: "source.py",
             source: "import pickle\nvalue = pickle.loads(payload)\n",
-            profile: ScanProfile::Gating,
+            profile: ScanProfile::Full,
         },
         ParityCase {
             donor_id: "bandit",
@@ -645,7 +645,7 @@ fn clippy_live_oracle_matches_atomic_rust_capabilities() {
             ea_detector: "loop_invariant_regex_compilation",
             relative_path: "src/lib.rs",
             source: "use regex::Regex;\npub fn matches(items: &[&str]) {\n    for item in items {\n        let pattern = Regex::new(\"^fixed$\").unwrap();\n        consume(pattern.is_match(item));\n    }\n}\nfn consume(value: bool) { let _ = value; }\n",
-            profile: ScanProfile::Gating,
+            profile: ScanProfile::Full,
         },
         ParityCase {
             donor_id: "rust-clippy",
