@@ -64,6 +64,10 @@ struct MatchKey {
 struct OracleFinding {
     donor_rule: String,
     key: MatchKey,
+    /// The last line of the construct a donor names by its first line, when
+    /// EA reports a line inside it: agent-slop names a cloned function by its
+    /// `def`, EA the first line of the cloned body.
+    end_line: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -580,7 +584,7 @@ fn compare_one_to_one(
     for oracle in oracle_findings {
         if let Some(index) = unmatched_ea
             .iter()
-            .position(|ea| match_keys_at_available_location(&oracle.key, ea))
+            .position(|ea| oracle_matches(oracle, ea))
         {
             unmatched_ea.remove(index);
             matched_count += 1;
@@ -599,6 +603,17 @@ fn compare_one_to_one(
         precision: matched_count as f64 / ea_count as f64,
         unmatched_oracle,
         unmatched_ea,
+    }
+}
+
+fn oracle_matches(oracle: &OracleFinding, ea: &MatchKey) -> bool {
+    match (oracle.key.line, oracle.end_line, ea.line) {
+        (Some(start), Some(end), Some(line)) => {
+            oracle.key.detector == ea.detector
+                && oracle.key.path == ea.path
+                && (start..=end).contains(&line)
+        }
+        _ => match_keys_at_available_location(&oracle.key, ea),
     }
 }
 
@@ -665,7 +680,33 @@ fn run_agent_slop(root: &Path, case: ParityCase) -> Vec<OracleFinding> {
         })
         .cloned()
         .collect::<Vec<_>>();
-    findings_from_json_array(root, case, &selected, "rule", "file", "line")
+    let mut findings = findings_from_json_array(root, case, &selected, "rule", "file", "line");
+    if case.donor_rule == "structural.duplication" {
+        for finding in &mut findings {
+            finding.end_line = finding
+                .key
+                .line
+                .map(|line| python_top_level_block_end(root, &finding.key.path, line));
+        }
+    }
+    findings
+}
+
+/// The last line of the top-level Python block that starts at `line`: the
+/// line before the next top-level statement, or the file's last line.
+fn python_top_level_block_end(root: &Path, path: &str, line: usize) -> usize {
+    let source = std::fs::read_to_string(root.join(path)).expect("read donor-reported source");
+    let lines = source.lines().collect::<Vec<_>>();
+    let next = lines
+        .iter()
+        .enumerate()
+        .skip(line)
+        .find(|(_, text)| !text.is_empty() && !text.starts_with([' ', '\t']))
+        .map_or(lines.len(), |(index, _)| index);
+    lines[..next]
+        .iter()
+        .rposition(|text| !text.trim().is_empty())
+        .map_or(line, |index| index + 1)
 }
 
 fn run_clippy(root: &Path, case: ParityCase) -> Vec<OracleFinding> {
@@ -697,6 +738,7 @@ fn run_clippy(root: &Path, case: ParityCase) -> Vec<OracleFinding> {
                 .find(|span| span["is_primary"].as_bool() == Some(true))?;
             Some(OracleFinding {
                 donor_rule: case.donor_rule.to_string(),
+                end_line: None,
                 key: MatchKey {
                     detector: case.ea_detector.to_string(),
                     path: normalize_path(root, span["file_name"].as_str()?),
@@ -748,6 +790,7 @@ fn run_golangci_lint(root: &Path, case: ParityCase) -> Vec<OracleFinding> {
         .filter(|issue| issue["FromLinter"].as_str() == Some(case.donor_rule))
         .map(|issue| OracleFinding {
             donor_rule: case.donor_rule.to_string(),
+            end_line: None,
             key: MatchKey {
                 detector: case.ea_detector.to_string(),
                 path: normalize_path(
@@ -808,6 +851,7 @@ fn run_detekt(root: &Path, case: ParityCase) -> Vec<OracleFinding> {
             let location = &result["locations"][0]["physicalLocation"];
             OracleFinding {
                 donor_rule: case.donor_rule.to_string(),
+                end_line: None,
                 key: MatchKey {
                     detector: case.ea_detector.to_string(),
                     path: normalize_path(
@@ -857,6 +901,7 @@ fn findings_from_json_array(
             );
             OracleFinding {
                 donor_rule: case.donor_rule.to_string(),
+                end_line: None,
                 key: MatchKey {
                     detector: case.ea_detector.to_string(),
                     path: normalize_path(
@@ -935,6 +980,7 @@ fn native_finding(
 ) -> OracleFinding {
     OracleFinding {
         donor_rule: case.donor_rule.to_string(),
+        end_line: None,
         key: MatchKey {
             detector: case.ea_detector.to_string(),
             path: normalize_path(root, raw_path),
